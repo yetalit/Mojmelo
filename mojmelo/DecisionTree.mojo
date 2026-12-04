@@ -7,12 +7,12 @@ from std.memory import Layout
 struct Node(Copyable):
     var feature: Int
     var threshold: Float32
-    var left: OptionalPointer[Node, MutUntrackedOrigin]
-    var right: OptionalPointer[Node, MutUntrackedOrigin]
+    var left: Optional[Pointer[Node, MutUntrackedOrigin]]
+    var right: Optional[Pointer[Node, MutUntrackedOrigin]]
     var value: Float32
 
     def __init__(
-        out self, feature: Int = -1, threshold: Float32 = 0.0, left: OptionalPointer[Node, MutUntrackedOrigin] = None, right: OptionalPointer[Node, MutUntrackedOrigin] = None, value: Float32 = math.inf[DType.float32]()
+        out self, feature: Int = -1, threshold: Float32 = 0.0, left: Optional[Pointer[Node, MutUntrackedOrigin]] = None, right: Optional[Pointer[Node, MutUntrackedOrigin]] = None, value: Float32 = math.inf[DType.float32]()
     ):
         self.feature = feature
         self.threshold = threshold
@@ -45,7 +45,7 @@ struct DecisionTree(CV, Copyable, ImplicitlyCopyable):
     """The maximum depth of the tree."""
     var n_feats: Int
     """The number of features to consider when looking for the best split."""
-    var root: OptionalPointer[Node, MutUntrackedOrigin]
+    var root: Optional[Pointer[Node, MutUntrackedOrigin]]
     comptime MODEL_ID = 9
     
     def __init__(out self, criterion: String = 'gini', min_samples_split: Int = 2, max_depth: Int = 100, n_feats: Int = -1, random_state: Int = 42):
@@ -134,10 +134,10 @@ struct DecisionTree(CV, Copyable, ImplicitlyCopyable):
             The predicted values.
         """
         var y_predicted = Matrix(X.height, 1)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {imm}:
             y_predicted.data[unsafe_offset=i] = _traverse_tree(X.data.unsafe_offset(i * X.width), self.root.value())
-        parallelize[p](X.height)
+        parallelize(p, X.height)
         return y_predicted^
 
     def _grow_tree(self, X: Matrix, Y: Matrix, indices: List[Int], depth: Int = 0) raises -> Pointer[Node, MutUntrackedOrigin]:
@@ -156,7 +156,7 @@ struct DecisionTree(CV, Copyable, ImplicitlyCopyable):
             freq = _y.unique() if Y.width == 1 else _y.unique(weights)
             unique_targets = len(freq)
 
-        var new_node = alloc(Layout[Node](count=1)).unsafe_leak()
+        var new_node = alloc(Layout[Node](length=1)).unsafe_leak()
         # stopping criteria
         if (
             depth >= self.max_depth
@@ -239,7 +239,7 @@ struct DecisionTree(CV, Copyable, ImplicitlyCopyable):
                 var left = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
                 var right = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
                 var value = f.read_bytes(4).unsafe_ptr().unsafe_bitcast[Float32]()[]
-                var node = alloc(Layout[Node](count=1)).unsafe_leak()
+                var node = alloc(Layout[Node](length=1)).unsafe_leak()
                 node.unsafe_write(Node(feature=feature, threshold=threshold, value=value))
                 node_list.append(node)
                 children_index_list.append((left, right))
@@ -282,8 +282,7 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
             for c in range(num_classes):
                 total_sum_sq += Float32(histogram[c]) * Float32(histogram[c])
 
-            @__parameter
-            def p_gini(idx: Int):
+            def p_gini(idx: Int) {imm}:
                 try:
                     var column = Matrix(len(indices), 1)
                     for i in range(len(indices)):
@@ -322,10 +321,9 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                             best_thresholds.data[unsafe_offset=idx] = (column.data[unsafe_offset=sorted_indices[step]] + column.data[unsafe_offset=sorted_indices[step - 1]]) / 2.0
                 except e:
                     print('Error:', e)
-            parallelize[p_gini](len(feat_idxs))
+            parallelize(p_gini, len(feat_idxs))
         else:
-            @__parameter
-            def p_c(idx: Int):
+            def p_c(idx: Int) {imm}:
                 try:
                     var column = Matrix(len(indices), 1)
                     for i in range(len(indices)):
@@ -356,12 +354,12 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                             best_thresholds.data[unsafe_offset=idx] = (column.data[unsafe_offset=sorted_indices[step]] + column.data[unsafe_offset=sorted_indices[step - 1]]) / 2.0
                 except e:
                     print('Error:', e)
-            parallelize[p_c](len(feat_idxs))
+            parallelize(p_c, len(feat_idxs))
     else:
         var sum_total = _y.sum() if weights.size == 0 else _y.ele_mul(weights).sum()
         var sum_sq_total = _y.ele_mul(_y).sum() if weights.size == 0 else (_y.ele_mul(_y).ele_mul(weights)).sum()
-        @__parameter
-        def p_r(idx: Int):
+
+        def p_r(idx: Int) {imm}:
             try:
                 var column = Matrix(len(indices), 1)
                 for i in range(len(indices)):
@@ -389,7 +387,7 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                         best_thresholds.data[unsafe_offset=idx] = (column.data[unsafe_offset=sorted_indices[step]] + column.data[unsafe_offset=sorted_indices[step - 1]]) / 2.0
             except e:
                 print('Error:', e)
-        parallelize[p_r](len(feat_idxs))
+        parallelize(p_r, len(feat_idxs))
     
     var feat_idx = max_gains.argmax()
     return feat_idxs[feat_idx], best_thresholds[0, feat_idx]

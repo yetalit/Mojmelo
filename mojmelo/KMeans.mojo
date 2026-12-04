@@ -49,8 +49,8 @@ struct KMeans(Copyable):
         """Compute cluster centers and cluster index for each sample."""
         # Mean centering
         self.X_mean = Matrix.zeros(1, X.width)
-        @__parameter
-        def p(col: Int):
+
+        def p(col: Int) {imm}:
             var x_ptr = X.data.unsafe_offset(col)
             def mean[simd_width: Int](i: Int) {self, col, mut x_ptr, X}:
                 self.X_mean.store[1](
@@ -61,7 +61,7 @@ struct KMeans(Copyable):
                 x_ptr = x_ptr.unsafe_offset(simd_width * X.width)
             vectorize[X.simd_width](X.width, mean)
 
-        parallelize[p](X.width)
+        parallelize(p, X.width)
         var X_ = X - self.X_mean
 
         self.centroids_ = self._initial_centroids(X_)
@@ -127,8 +127,8 @@ struct KMeans(Copyable):
                 for i in range(self.k):
                     # Compute distances to the nearest centroid
                     var c_ptr = candidate_centroids[idc].data.unsafe_offset(i * X.width)
-                    @__parameter
-                    def p(row: Int):
+
+                    def p(row: Int) {imm}:
                         var x_ptr = X.data.unsafe_offset(row * X.width)
                         var acc: Float32 = 0.0
 
@@ -137,7 +137,7 @@ struct KMeans(Copyable):
                             acc += (d * d).reduce_add()
                         vectorize[Matrix.simd_width](X.width, sq)
                         dist_from_centroids.store[1](row, i, acc)
-                    parallelize[p](X.height)
+                    parallelize(p, X.height)
                 inertia_values.data[unsafe_offset=idc] = dist_from_centroids.min(axis=1).sum()
         else:
             # Initialize centroids using KMeans++
@@ -211,8 +211,8 @@ struct KMeans(Copyable):
                 # squared euclidean
                 var dists = Matrix(X.height, 1)
                 var c_ptr = candidate_centroids[idc].data.unsafe_offset((i - 1) * X.width)
-                @__parameter
-                def p(row: Int):
+
+                def p(row: Int) {imm}:
                     var x_ptr = X.data.unsafe_offset(row * X.width)
                     var acc: Float32 = 0.0
 
@@ -221,7 +221,7 @@ struct KMeans(Copyable):
                         acc += (d * d).reduce_add()
                     vectorize[Matrix.simd_width](X.width, sq)
                     dists.data[unsafe_offset=row] = acc
-                parallelize[p](X.height)
+                parallelize(p, X.height)
 
                 for row in range(X.height):
                     if dists.data[unsafe_offset=row] < min_distances.data[unsafe_offset=row]:
@@ -237,8 +237,8 @@ struct KMeans(Copyable):
 
             var dists_last = Matrix(X.height, 1)
             var c_ptr_last = candidate_centroids[idc].data.unsafe_offset((self.k - 1) * X.width)
-            @__parameter
-            def p_last(row: Int):
+
+            def p_last(row: Int) {imm}:
                 var x_ptr = X.data.unsafe_offset(row * X.width)
                 var acc: Float32 = 0.0
 
@@ -247,7 +247,7 @@ struct KMeans(Copyable):
                     acc += (d * d).reduce_add()
                 vectorize[X.simd_width](X.width, sq_last)
                 dists_last.data[unsafe_offset=row] = acc
-            parallelize[p_last](X.height)
+            parallelize(p_last, X.height)
             for row in range(X.height):
                 if dists_last.data[unsafe_offset=row] < min_distances.data[unsafe_offset=row]:
                     min_distances.data[unsafe_offset=row] = dists_last.data[unsafe_offset=row]
@@ -258,8 +258,8 @@ struct KMeans(Copyable):
         var labels = List[Int](capacity=X.height)
         labels.resize(X.height, 0)
         var C_norms = self.centroids_.ele_mul(self.centroids_).sum(axis=1)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {X, dist_from_centroids, self, X_norms, C_norms, mut labels}:
             var best = 0
             var best_dist: Float32 = math.inf[DType.float32]()
 
@@ -280,6 +280,6 @@ struct KMeans(Copyable):
                     best = k
 
             labels[i] = best
-        parallelize[p](X.height)
+        parallelize(p, X.height)
 
         return labels^

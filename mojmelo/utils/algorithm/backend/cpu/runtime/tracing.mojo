@@ -24,7 +24,7 @@ import std.logger.logger as logger
 from std.utils import IndexList, Variant
 from std.os import abort
 
-comptime log = logger.Logger[logger.Level.INFO](fd=stderr, prefix="[OP] ")
+comptime log = logger.Logger[logger.Level.info](fd=stderr, prefix="[OP] ")
 """Logger instance for operation tracing with INFO level and [OP] prefix."""
 
 
@@ -252,7 +252,7 @@ def is_profiling_disabled[type: TraceCategory, level: TraceLevel]() -> Bool:
 
 @inline(.always)
 def _is_op_logging_enabled[level: TraceLevel]() -> Bool:
-    comptime if logger.DEFAULT_LEVEL == logger.Level.NOTSET:
+    comptime if logger.DEFAULT_LEVEL == logger.Level.notset:
         return False
 
     return level <= TraceLevel.OP
@@ -648,7 +648,7 @@ struct Trace[
     # WAR: passing detail_fn to __init__ causes internal compiler crash
     @staticmethod
     @inline(.always)
-    def _get_detail_str[detail_fn: def() capturing -> String]() -> String:
+    def _get_detail_str(detail_fn: Some[def() -> String]) -> String:
         """Return the detail str when tracing is enabled and an empty string otherwise.
         """
 
@@ -681,7 +681,7 @@ struct Trace[
         """
         self.__exit__()
 
-    def _emit_op_log(self, op_name: StringSlice):
+    def _emit_op_log(self, op_name: StringSpan):
         """
         Emit a log message for op tracing to stderr.
         """

@@ -72,8 +72,7 @@ def normalize(data: Matrix, norm: String = 'l2') raises -> Tuple[Matrix, Matrix]
         if data.height == 1 or data.width == 1:
             norms.fill(data.norm())
         else:
-            @__parameter
-            def compute_norm(i: Int):
+            def compute_norm(i: Int) {norms, mut row_failed, data}:
                 try:
                     norms.data[unsafe_offset=i] = data[i].norm()
                 except e:
@@ -82,14 +81,13 @@ def normalize(data: Matrix, norm: String = 'l2') raises -> Tuple[Matrix, Matrix]
                 for i in range(norms.height):
                     compute_norm(i)
             else:
-                parallelize[compute_norm](norms.height)
+                parallelize(compute_norm, norms.height)
 
     for i in range(len(row_failed)):
         if row_failed[i]:
             raise Error('normalize: failed to compute the norm of row ' + String(i))
 
-    @__parameter
-    def scale_row(i: Int):
+    def scale_row(i: Int) {norms, mut z, data, mut row_failed}:
         try:
             if norms.data[unsafe_offset=i] != 0.0:
                 z[i] = data[i] / norms.data[unsafe_offset=i]
@@ -102,7 +100,7 @@ def normalize(data: Matrix, norm: String = 'l2') raises -> Tuple[Matrix, Matrix]
         for i in range(z.height):
             scale_row(i)
     else:
-        parallelize[scale_row](z.height)
+        parallelize(scale_row, z.height)
 
     for i in range(len(row_failed)):
         if row_failed[i]:
@@ -463,8 +461,7 @@ def GridSearchCV[m_type: CV](X: Matrix, y: Matrix, param_grid: Dict[String, List
     var errors = List[String](capacity=n)
     errors.resize(n, String(''))
 
-    @__parameter
-    def evaluate(i: Int):
+    def evaluate(i: Int) {params, X, y, scoring, ids, cv, neg_score, mut scores, mut failed, mut errors}:
         try:
             var model = m_type(params[i])
             var score = _cross_val_score(model, X, y, scoring, ids, cv)
@@ -486,7 +483,7 @@ def GridSearchCV[m_type: CV](X: Matrix, y: Matrix, param_grid: Dict[String, List
             n_workers = num_performance_cores()
         if n_workers > n:
             n_workers = n
-        parallelize[evaluate](n, n_workers)
+        parallelize(evaluate, n, n_workers)
 
     for i in range(n):
         if failed[i]:

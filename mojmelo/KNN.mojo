@@ -40,13 +40,13 @@ struct KNN[EUC: Bool = False](CV, Copyable):
             Class indices for each data sample.
         """
         var y_pred = Matrix(X.height, 1)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {imm}:
             try:
                 y_pred.data[unsafe_offset=i] = self._predict(X[i])
             except e:
                 print('Error:', e)
-        parallelize[p](X.height)
+        parallelize(p, X.height)
         return y_pred^
 
     @inline(.always)

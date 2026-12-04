@@ -116,8 +116,7 @@ struct HDBSCANBoruvka:
 
         var k = self.tree[].k
 
-        @__parameter
-        def find_edge(i: Int):
+        def find_edge(i: Int) {k, self, mut edge_j, mut edge_d}:
             for j in range(k):
                 var nb = self.tree[].knn_idx[unsafe_offset=i * k + j]
                 if nb == i:
@@ -127,7 +126,7 @@ struct HDBSCANBoruvka:
                     edge_d[i] = max(self.tree[].core_dist[unsafe_offset=i],
                                     self.tree[].knn_dist[unsafe_offset=i * k + j])
                     break
-        parallelize[find_edge](self.n)
+        parallelize(find_edge, self.n)
 
         # Sequential union-find merge
         for i in range(self.n):
@@ -162,11 +161,10 @@ struct HDBSCANBoruvka:
 
     def update_components_and_nodes(mut self) raises:
         # --- 1. Refresh point→component labels in parallel ---
-        @__parameter
-        def update_point(i: Int):
+        def update_point(i: Int) {mut self}:
             self.component_of_point[i] = self.u_f.find(i)
             self.u_f_finds[i] = self.component_of_point[i]
-        parallelize[update_point](self.n)
+        parallelize(update_point, self.n)
 
         # --- 2. Compact component IDs to [0, num_components) ---
         var next_id = 0
@@ -293,20 +291,15 @@ struct HDBSCANBoruvka:
         # Reset per-point candidates
         unsafe_memset(self.candidate_point.unsafe_ptr().unsafe_bitcast[UInt8](), -1, self.n * size_of[DType.int]())
         unsafe_memset(self.candidate_neighbor.unsafe_ptr().unsafe_bitcast[UInt8](), -1, self.n * size_of[DType.int]())
-        Span[Float32, origin_of(self.candidate_dist)](
-            unsafe_ptr=self.candidate_dist.unsafe_ptr(), length=self.n
-        ).fill(math.inf[DType.float32]())
+        Span(unsafe_ptr=self.candidate_dist.unsafe_ptr(), length=self.n).fill(math.inf[DType.float32]())
 
         # Reset per-component bounds (indexed by compacted component ID)
-        Span[Float32, origin_of(self.component_bound)](
-            unsafe_ptr=self.component_bound.unsafe_ptr(), length=self.n
-        ).fill(math.inf[DType.float32]())
+        Span(unsafe_ptr=self.component_bound.unsafe_ptr(), length=self.n).fill(math.inf[DType.float32]())
 
         # One task per point.  Each point holds a private heap_dist / heap_nbr
         # slot (its own candidate_dist[i] / candidate_neighbor[i]) but shares
         # component_bound[component] with all other points in the same component 
-        @__parameter
-        def query_point(i: Int):
+        def query_point(i: Int) {mut self}:
             var comp = self.component_of_point[i]
             var heap_dist = self.candidate_dist.unsafe_ptr().unsafe_offset(i)
             var heap_nbr  = self.candidate_neighbor.unsafe_ptr().unsafe_offset(i)
@@ -323,7 +316,7 @@ struct HDBSCANBoruvka:
                 )
             except e:
                 print('Error:', e)
-        parallelize[query_point](self.n)
+        parallelize(query_point, self.n)
 
     # ------------------------------------------------------------------ #
     #  Edge collection and union-find merge (sequential, after parallel    #

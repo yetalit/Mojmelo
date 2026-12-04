@@ -14,7 +14,7 @@
 
 from std.math import ceildiv
 from std.os import abort
-from std.utils.index import IndexList
+from std.utils.coord import Coord
 
 from std.runtime._asyncrt import TaskGroup
 from std.runtime import parallelism_level
@@ -30,43 +30,13 @@ from std.utils.numerics import FlushDenormals
 
 @inline(.always)
 def sync_parallelize[
-    origins: OriginSet,
-    //,
-    func: def(Int) raises capturing[origins] -> None,
-](num_work_items: Int):
-    """Executes func(0) ... func(num_work_items-1) as parallel sub-tasks,
-    and returns when all are complete.
-
-    TODO: Currently exceptions raised by func will cause a trap rather than
-          be propagated back to the caller.
-
-    Parameters:
-        origins: The capture origins.
-        func: The function to invoke.
-
-    Args:
-        num_work_items: Number of parallel tasks.
-    """
-
-    # The try/except here is required to satisfy the non-raising
-    # ` -> None` signature. The overload's
-    # inner `func_wrapped` has its own try/except for the same reason, but
-    # that outer catch is unreachable since abort() here terminates first.
-    def func_unified(i: Int):
-        try:
-            func(i)
-        except e:
-            abort(String(e))
-
-    sync_parallelize(func_unified, num_work_items)
-
-
-@inline(.always)
-def sync_parallelize[
-    FuncType: def(Int) -> None,
+    FuncType: def(Int) raises -> None,
 ](func: FuncType, num_work_items: Int):
     """Executes func(0) ... func(num_work_items-1) as parallel sub-tasks,
     and returns when all are complete.
+
+    Non-raising closures still bind this signature. Exceptions raised by
+    `func` abort rather than propagating to the caller.
 
     Parameters:
         FuncType: The body function type.
@@ -102,14 +72,9 @@ def sync_parallelize[
         return
 
     @inline(.always)
-    @__parameter
-    __async def task_fn(i: Int):
+    __async def task_fn(i: Int) {imm}:
         func_wrapped(i)
 
-    # Run sub-tasks using the 'default' runtime. If the caller is part of
-    # Mojo kernel executing within the Modular Inference Engine then the
-    # default runtime will be that established by the engine. Otherwise a
-    # suitable runtime will be created if it does not already exist.
     var num_threads = parallelism_level()
     var num_per_lq_tasks, num_global_queue_tasks = divmod(
         num_work_items, num_threads
@@ -129,49 +94,6 @@ def sync_parallelize[
     # This involves plumbing workerIDTLS from the threadpool. It may be
     # worth to do this. Until then we schedule all tasks through addTask
     tg.wait()
-
-
-@inline(.always)
-def parallelize[
-    origins: OriginSet, //, func: def(Int) capturing[origins] -> None
-](num_work_items: Int):
-    """Executes func(0) ... func(num_work_items-1) as sub-tasks in parallel, and
-    returns when all are complete.
-
-    Parameters:
-        origins: The capture origins.
-        func: The function to invoke.
-
-    Args:
-        num_work_items: Number of parallel tasks.
-    """
-
-    def func_unified(i: Int):
-        func(i)
-
-    _parallelize_impl(func_unified, num_work_items, parallelism_level())
-
-
-@inline(.always)
-def parallelize[
-    origins: OriginSet, //, func: def(Int) capturing[origins] -> None
-](num_work_items: Int, num_workers: Int):
-    """Executes func(0) ... func(num_work_items-1) as sub-tasks in parallel, and
-    returns when all are complete.
-
-    Parameters:
-        origins: The capture origins.
-        func: The function to invoke.
-
-    Args:
-        num_work_items: Number of parallel tasks.
-        num_workers: The number of workers to use for execution.
-    """
-
-    def func_unified(i: Int):
-        func(i)
-
-    _parallelize_impl(func_unified, num_work_items, num_workers)
 
 
 @inline(.always)
@@ -284,34 +206,10 @@ def _get_num_workers(
 
 
 def parallelize_over_rows[
-    func: def(Int, Int) capturing[_] -> None
-](
-    shape: IndexList,
-    axis: Int,
-    grain_size: Int,
-):
-    """Parallelize func over non-axis dims of shape.
-
-    Parameters:
-        func: Function to call on range of rows.
-
-    Args:
-        shape: Shape to parallelize over.
-        axis: Rows are slices along the axis dimension of shape.
-        grain_size: The minimum number of elements to warrant using an additional thread.
-    """
-
-    def func_unified(start: Int, end: Int):
-        func(start, end)
-
-    parallelize_over_rows(func_unified, shape, axis, grain_size)
-
-
-def parallelize_over_rows[
     FuncType: def(Int, Int) -> None,
 ](
     func: FuncType,
-    shape: IndexList,
+    shape: Coord,
     axis: Int,
     grain_size: Int,
 ):
@@ -326,12 +224,21 @@ def parallelize_over_rows[
         axis: Rows are slices along the axis dimension of shape.
         grain_size: The minimum number of elements to warrant using an additional thread.
     """
+    comptime assert type_of(shape).is_flat, "shape must be flat"
+    debug_assert(
+        0 <= axis < type_of(shape).rank, "axis ", axis, " is out of range"
+    )
+    var axis_size = 0
+    comptime for i in range(type_of(shape).rank):
+        if i == axis:
+            axis_size = Int(shape[i])
+
     # If we know we will have no work, return early
-    if shape[axis] == 0:
+    if axis_size == 0:
         return
 
-    var total_size = shape.flattened_length()
-    var num_rows = total_size // shape[axis]
+    var total_size = Int(shape.product())
+    var num_rows = total_size // axis_size
 
     var num_workers = min(
         num_rows,

@@ -1,7 +1,7 @@
 from mojmelo.PCA import PCA   
 from mojmelo.linalg.Matrix import Matrix 
 from std.python import Python
-import std.os as os
+from std import os
 
 def main() raises:
     var pca_test = Python.import_module("PCA_test")

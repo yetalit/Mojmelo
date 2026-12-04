@@ -17,11 +17,6 @@ def argn[is_max: Bool](input: Matrix, output: Matrix):
     comptime chunk_size = 1
     comptime parallel_size = 1
 
-    @__copy_capture(
-        axis_size, chunk_size, output_stride, input_stride, parallel_size
-    )
-
-    @__parameter
     @inline(.always)
     def cmpeq[
         dtype: DType, simd_width: SIMDLength
@@ -33,7 +28,6 @@ def argn[is_max: Bool](input: Matrix, output: Matrix):
         else:
             return a.ge(b)
 
-    @__parameter
     @inline(.always)
     def cmp[
         dtype: DType, simd_width: SIMDLength
@@ -57,9 +51,9 @@ def argn[is_max: Bool](input: Matrix, output: Matrix):
 
         # initialize limits
         comptime if is_max:
-            global_val = Float32.MIN
+            global_val = Float32.min
         else:
-            global_val = Float32.MAX
+            global_val = Float32.max
 
         # initialize vector of maximal/minimal values
         var global_values: SIMD[DType.float32, simd_width]
@@ -99,7 +93,7 @@ def argn[is_max: Bool](input: Matrix, output: Matrix):
         if not found_min:
             var matching = global_values.eq(global_val)
             var min_indices = matching.select(
-                global_indices, Float32.MAX
+                global_indices, Float32.max
             )
             idx = min_indices.reduce_min()
         output_dim_ptr[] = idx
@@ -148,7 +142,7 @@ def le[dtype: DType, width: Int](a: SIMD[dtype, width], b: SIMD[dtype, width]) -
 
 @inline(.always)
 def cast[src: DType, des: DType, width: Int](data: Pointer[Scalar[src], MutUntrackedOrigin], size: Int) -> Pointer[Scalar[des], MutUntrackedOrigin]:
-    var ptr = alloc(Layout[Scalar[des]](count=size)).unsafe_leak()
+    var ptr = alloc(Layout[Scalar[des]](length=size)).unsafe_leak()
     if size < 262144:
 
         def matrix_vectorize[simd_width: Int](idx: Int) {imm}:
@@ -156,11 +150,11 @@ def cast[src: DType, des: DType, width: Int](data: Pointer[Scalar[src], MutUntra
         vectorize[width](size, matrix_vectorize)
     else:
         var n_vects = size // width
-        @__parameter
-        def matrix_vectorize_parallelize(i: Int):
+
+        def matrix_vectorize_parallelize(i: Int) {imm}:
             var idx = i * width
             ptr.unsafe_store(idx, data.unsafe_load[width=width](idx).cast[des]())
-        parallelize[matrix_vectorize_parallelize](n_vects)
+        parallelize(matrix_vectorize_parallelize, n_vects)
         var ptrTail = ptr.unsafe_offset(n_vects * width)
         var dataTail = data.unsafe_offset(n_vects * width)
         def tail[simd_width: Int](idx: Int) {imm}:
@@ -185,11 +179,11 @@ def elemwise_scalar[
         vectorize[width](count, scalar_vectorize)
     else:
         var n_vects = count // width
-        @__parameter
-        def scalar_vectorize_parallelize(i: Int):
+
+        def scalar_vectorize_parallelize(i: Int) {imm}:
             var idx = i * width
             dst.unsafe_store(idx, func(src.unsafe_load[width=width](idx), s))
-        parallelize[scalar_vectorize_parallelize](n_vects)
+        parallelize(scalar_vectorize_parallelize, n_vects)
         var dstTail = dst.unsafe_offset(n_vects * width)
         var srcTail = src.unsafe_offset(n_vects * width)
         def tail[simd_width: Int](idx: Int) {imm}:
@@ -213,11 +207,11 @@ def elemwise_matrix[
         vectorize[width](count, matrix_vectorize)
     else:
         var n_vects = count // width
-        @__parameter
-        def matrix_vectorize_parallelize(i: Int):
+
+        def matrix_vectorize_parallelize(i: Int) {imm}:
             var idx = i * width
             dst.unsafe_store(idx, func(lhs.unsafe_load[width=width](idx), rhs.unsafe_load[width=width](idx)))
-        parallelize[matrix_vectorize_parallelize](n_vects)
+        parallelize(matrix_vectorize_parallelize, n_vects)
         var dstTail = dst.unsafe_offset(n_vects * width)
         var lhsTail = lhs.unsafe_offset(n_vects * width)
         var rhsTail = rhs.unsafe_offset(n_vects * width)
@@ -290,7 +284,7 @@ def dot_unrolled[
 def _check_finite(data: Matrix, fn_name: String) raises:
     """Raise on NaN or +-inf. `v - v` is 0 for every finite value and NaN otherwise."""
     var failed = False
-    def check[simd_width: Int](idx: Int) {mut failed, imm}:
+    def check[simd_width: Int](idx: Int) {mut failed, data}:
         var v = data.data.unsafe_load[width=simd_width](idx)
         if v - v != 0:
             failed = True

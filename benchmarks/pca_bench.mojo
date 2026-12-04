@@ -1,9 +1,9 @@
 from mojmelo.PCA import PCA
 from mojmelo.linalg.Matrix import Matrix
 from std.python import Python
-import std.random as random
+from std import random
 from std.benchmark import keep
-import std.time as time
+from std import time
 
 def main() raises:
     random.seed()

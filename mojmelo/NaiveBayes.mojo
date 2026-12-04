@@ -79,11 +79,11 @@ struct GaussianNB(CV, Copyable):
             # calculate posterior probability for each class
             posteriors['', i] = math.log(self._priors[i] + 1e-300) + self._pdf(i, X).log().sum(axis=1)
         var y_pred = Matrix(X.height, 1)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {imm}:
             # return class with highest posterior probability
             y_pred.data[unsafe_offset=i] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
-        parallelize[p](X.height)
+        parallelize(p, X.height)
         return y_pred^
 
     # Probability Density Function
@@ -216,11 +216,11 @@ struct MultinomialNB(CV, Copyable):
             # calculate posterior probability for each class
             posteriors['', i] = math.log(self._priors[i] + 1e-300) + self._class_probs[i].log().ele_mul(X).sum(axis=1)
         var y_pred = Matrix(X.height, 1)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {imm}:
             # return class with highest posterior probability
             y_pred.data[unsafe_offset=i] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
-        parallelize[p](X.height)
+        parallelize(p, X.height)
         return y_pred^
 
     def save(self, path: String) raises:
@@ -350,11 +350,11 @@ struct BernoulliNB(CV, Copyable):
             var log_not_p = (1.0 - self._feature_probs[i]).log()
             posteriors['', i] = math.log(self._priors[i] + 1e-300) + (log_p - log_not_p).ele_mul(X_bin).sum(axis=1) + log_not_p.sum()
         var y_pred = Matrix(X.height, 1)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {imm}:
             # return class with highest posterior probability
             y_pred.data[unsafe_offset=i] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
-        parallelize[p](X.height)
+        parallelize(p, X.height)
         return y_pred^
 
     def save(self, path: String) raises:

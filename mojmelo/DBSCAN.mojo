@@ -44,8 +44,7 @@ struct DBSCAN:
         var failed = List[Bool](capacity=X.height)
         failed.resize(X.height, False)
 
-        @__parameter
-        def p(i: Int):
+        def p(i: Int) {kdtree, X, self, mut neighborhoods, mut failed, mut errors}:
             try:
                 var kd_results = KDTreeResultVector()
                 kdtree.r_nearest(Span(unsafe_ptr=X.data.unsafe_offset(i * X.width), length=X.width), self.eps, kd_results)
@@ -54,7 +53,7 @@ struct DBSCAN:
             except e:
                 failed[i] = True
                 errors[i] = String(e)
-        parallelize[p](X.height)
+        parallelize(p, X.height)
 
         # Propagate the first worker failure.
         for i in range(X.height):

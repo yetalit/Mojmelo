@@ -52,7 +52,7 @@ def mst_linkage_core_vector(
     for i in range(1, dim):
         in_tree[current_node] = 1
         var current_node_core_distance = core_distances[current_node]
-        var new_distance = Float32.MAX_FINITE
+        var new_distance = Float32.max_finite
         var source_node = var new_node = 0
 
         for j in range(dim):

@@ -40,15 +40,14 @@ struct PCA(Copyable):
         self.mean = Matrix.zeros(1, X.width)
         var n_rows, n_cols = X.height, X.width
 
-        @__parameter
-        def p(col: Int):
+        def p(col: Int) {imm}:
             var offset = col * n_rows
 
-            def mean[simd_width: Int](row: Int) {self, col, X_F, offset, n_rows}:
+            def mean[simd_width: Int](row: Int) {imm}:
                 self.mean.data[unsafe_offset=col] += (X_F.data.unsafe_load[simd_width](offset + row) / Float32(n_rows)).reduce_add() 
             vectorize[X.simd_width](n_rows, mean)
 
-            def center[simd_width: Int](row: Int) {offset, X_F, self, col}:
+            def center[simd_width: Int](row: Int) {imm}:
                 var idx = offset + row
                 X_F.data.unsafe_store[simd_width](
                     idx,
@@ -56,7 +55,7 @@ struct PCA(Copyable):
                 )
             vectorize[X.simd_width](n_rows, center)
 
-        parallelize[p](n_cols)
+        parallelize(p, n_cols)
 
         var X_f64 = Mat(X_F.cast_ptr[DType.float64](), n_rows, n_cols, 1, n_rows)
         X_f64.owns = True

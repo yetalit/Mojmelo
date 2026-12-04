@@ -3,7 +3,7 @@ from mojmelo.linalg.Matrix import Matrix
 from mojmelo.preprocessing import train_test_split, LabelEncoder
 from mojmelo.utils.utils import accuracy_score
 from std.python import Python
-import std.os as os
+from std import os
 
 def main() raises:
     var mnb_test = Python.import_module("MultinomialNB_test")

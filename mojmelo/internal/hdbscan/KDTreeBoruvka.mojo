@@ -130,10 +130,10 @@ struct KDTreeBoruvka:
 
         # One allocation for all node centers; upper bound on node count is 2n+1.
         var max_nodes = 2 * self.n + 1
-        self._center_arena = alloc(Layout[Float32](count=max_nodes * self.dim)).unsafe_leak()
+        self._center_arena = alloc(Layout[Float32](length=max_nodes * self.dim)).unsafe_leak()
         unsafe_memset_zero(self._center_arena, max_nodes * self.dim)
 
-        self.core_dist = alloc(Layout[Float32](count=self.n)).unsafe_leak()
+        self.core_dist = alloc(Layout[Float32](length=self.n)).unsafe_leak()
         self.build_idx = fill_indices_list(self.n)
         self.proj_buf = List[Float32](capacity=self.n)
         self.proj_buf.resize(self.n, 0.0)
@@ -141,10 +141,10 @@ struct KDTreeBoruvka:
         # fast_hdbscan uses k=min_samples+1 for unweighted branch and
         # expected_neighbors=min_samples/mean_sample_weight -> k=int(2*expected_neighbors) for sample-weighted branch
         self.k = min_samples + 1
-        self.knn_idx  = alloc(Layout[Int](count=self.n * self.k)).unsafe_leak()
-        self.knn_dist = alloc(Layout[Float32](count=self.n * self.k)).unsafe_leak()
-        @__parameter
-        def compute_core_dist(p: Int):
+        self.knn_idx  = alloc(Layout[Int](length=self.n * self.k)).unsafe_leak()
+        self.knn_dist = alloc(Layout[Float32](length=self.n * self.k)).unsafe_leak()
+
+        def compute_core_dist(p: Int) {imm}:
             try:
                 var kd_results = KDTreeResultVector()
                 self.kdtree.n_nearest(
@@ -159,7 +159,7 @@ struct KDTreeBoruvka:
             except e:
                 print('Error:', e)
 
-        parallelize[compute_core_dist](self.n)
+        parallelize(compute_core_dist, self.n)
 
         self.build_node(0, 0, self.n)
 

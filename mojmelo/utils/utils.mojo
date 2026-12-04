@@ -84,15 +84,14 @@ def sign(z: Matrix) -> Matrix:
             else:
                 mat.data[unsafe_offset=i] = 0.0
     else:
-        @__parameter
-        def p(i: Int):
+        def p(i: Int) {imm}:
             if z.data[unsafe_offset=i] > 0.0:
                 mat.data[unsafe_offset=i] = 1.0
             elif z.data[unsafe_offset=i] < 0.0:
                 mat.data[unsafe_offset=i] = -1.0
             else:
                 mat.data[unsafe_offset=i] = 0.0
-        parallelize[p](mat.size)
+        parallelize(p, mat.size)
     return mat^
 
 @inline(.always)
@@ -207,13 +206,13 @@ def softmax_h(score: Matrix) raises -> Matrix:
 
 
 @inline(.always)
-def fill_indices(N: Int, ptr: OptionalPointer[Int, MutUntrackedOrigin] = None) raises -> Pointer[Int, MutUntrackedOrigin]:
+def fill_indices(N: Int, ptr: Optional[Pointer[Int, MutUntrackedOrigin]] = None) raises -> Pointer[Int, MutUntrackedOrigin]:
     """Generates indices from 0 to N.
 
     Returns:
         The pointer to indices.
     """
-    var indices = ptr.value() if ptr else alloc(Layout[Int](count=N)).unsafe_leak()
+    var indices = ptr.value() if ptr else alloc(Layout[Int](length=N)).unsafe_leak()
 
     def fill_indices_iota[width: Int](idx: Int) {imm}:
         indices.unsafe_store(idx, math.iota[DType.int, width](idx))

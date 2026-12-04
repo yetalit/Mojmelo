@@ -12,7 +12,7 @@ struct BDecisionTree(Copyable, ImplicitlyCopyable):
     var reg_alpha: Float32
     var gamma: Float32
     var n_bins: Int
-    var root: OptionalPointer[Node, MutUntrackedOrigin]
+    var root: Optional[Pointer[Node, MutUntrackedOrigin]]
 
     def __init__(out self, min_samples_split: Int = 10, max_depth: Int = 3, reg_lambda: Float32 = 1.0, reg_alpha: Float32 = 0.0, gamma: Float32 = 0.0, n_bins: Int = 0):
         self.min_samples_split = min_samples_split
@@ -44,10 +44,10 @@ struct BDecisionTree(Copyable, ImplicitlyCopyable):
 
     def predict(self, X: Matrix) raises -> Matrix:
         var y_predicted = Matrix(X.height, 1)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {imm}:
             y_predicted.data[unsafe_offset=i] = _traverse_tree(X.data.unsafe_offset(i * X.width), self.root.value())
-        parallelize[p](X.height)
+        parallelize(p, X.height)
         return y_predicted^
 
     def _grow_tree(self, X: Matrix, G: Matrix, H: Matrix, indices: List[Int], depth: Int = 0) raises -> Pointer[Node, MutUntrackedOrigin]:
@@ -56,7 +56,7 @@ struct BDecisionTree(Copyable, ImplicitlyCopyable):
         for i, idx in enumerate(indices):
             g.data[unsafe_offset=i] = G.data[unsafe_offset=idx]
             h.data[unsafe_offset=i] = H.data[unsafe_offset=idx]
-        var new_node = alloc(Layout[Node](count=1)).unsafe_leak()
+        var new_node = alloc(Layout[Node](length=1)).unsafe_leak()
         # stopping criteria
         if (
             depth >= self.max_depth
@@ -117,8 +117,7 @@ def _best_criteria(reg_lambda: Float32, reg_alpha: Float32, X: Matrix, indices: 
     var best_thresholds = Matrix(1, len(feat_idxs))
     var indices_to_sort = fill_indices_list(len(indices)) if n_bins < 2 or len(indices) < n_bins else List[Int]()
 
-    @__parameter
-    def p(idx: Int):
+    def p(idx: Int) {imm}:
         try:
             var column = Matrix(len(indices), 1)
             for i in range(len(indices)):
@@ -170,7 +169,7 @@ def _best_criteria(reg_lambda: Float32, reg_alpha: Float32, X: Matrix, indices: 
                             best_thresholds.data[unsafe_offset=idx] = start + bin_width * Float32(step + 1)
         except e:
             print('Error:', e)
-    parallelize[p](len(feat_idxs))
+    parallelize(p, len(feat_idxs))
     
     var feat_idx = max_gains.argmax()
     return feat_idxs[feat_idx], best_thresholds[0, feat_idx], max_gains[0, feat_idx]

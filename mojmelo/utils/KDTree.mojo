@@ -115,8 +115,8 @@ struct KDTreeNode[EUC: Bool](Copyable):
     var l: Int # extents in index array for searching
     var u: Int
     var box: List[interval] # [min,max] of the box enclosing all points
-    var left: OptionalPointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]
-    var right: OptionalPointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]
+    var left: Optional[Pointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]]
+    var right: Optional[Pointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]]
     var metric: def(Float32) thin -> Float32
 
     def __init__(out self, dim: Int, metric: def(Float32) thin -> Float32):
@@ -136,8 +136,8 @@ struct KDTreeNode[EUC: Bool](Copyable):
             else:
                 self.process_terminal_node(sr)
         else:
-            var ncloser: OptionalPointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]
-            var nfarther: OptionalPointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]
+            var ncloser: Optional[Pointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]]
+            var nfarther: Optional[Pointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]]
 
             var extra: Float32
             var qval = sr.qv[unsafe_offset=self.cut_dim]
@@ -293,7 +293,7 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
     var _data: Matrix
     var N: Int   # number of data points
     var dim: Int
-    var root: OptionalPointer[KDTreeNode[Self.EUC], MutUntrackedOrigin] # the root pointer
+    var root: Optional[Pointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]] # the root pointer
     var ind: List[Int]
     # the index for the tree leaves.  Data in a leaf with bounds [l,u] are
     # in  'the_data[ind[l],*] to the_data[ind[u],*]
@@ -336,9 +336,9 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
         self.ind = fill_indices_list(self.N)
         self.root = self.build_tree_for_range(0, self.N-1, None)
 
-    def build_tree_for_range(mut self, l: Int, u: Int, parent: OptionalPointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]) raises -> OptionalPointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]:
+    def build_tree_for_range(mut self, l: Int, u: Int, parent: Optional[Pointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]]) raises -> Optional[Pointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]]:
         # recursive function to build
-        var node = alloc(Layout[KDTreeNode[Self.EUC]](count=1)).unsafe_leak()
+        var node = alloc(Layout[KDTreeNode[Self.EUC]](length=1)).unsafe_leak()
         node.unsafe_write(KDTreeNode[Self.EUC](self.dim, self.metric))
         # the newly created node.
 
@@ -511,11 +511,11 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
         comptime if Self.sort_results:
             def cmp_fn(a: KDTreeResult, b: KDTreeResult) -> Bool:
                 return a.dis < b.dis
-            sort(Span[KDTreeResult, origin_of(result._self._data)](unsafe_ptr= result._self._data.unsafe_ptr(), length= len(result)), cmp_fn)
+            sort(Span(unsafe_ptr= result._self._data.unsafe_ptr(), length= len(result)), cmp_fn)
         
     def n_nearest_around_point(self, idxin: Int, correltime: Int, nn: Int,
                         mut result: KDTreeResultVector) raises:
-        var buf = alloc(Layout[Float32](count=self.dim)).unsafe_leak()
+        var buf = alloc(Layout[Float32](length=self.dim)).unsafe_leak()
         var qv = Span(unsafe_ptr=buf, length=self.dim) #  query vector
         result._self.clear()
 
@@ -535,7 +535,7 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
         comptime if Self.sort_results:
             def cmp_fn(a: KDTreeResult, b: KDTreeResult) -> Bool:
                 return a.dis < b.dis
-            sort(Span[KDTreeResult, origin_of(result._self._data)](unsafe_ptr= result._self._data.unsafe_ptr(), length= len(result)), cmp_fn)
+            sort(Span(unsafe_ptr= result._self._data.unsafe_ptr(), length= len(result)), cmp_fn)
 
 
     def r_nearest(self, qv: Span[Float32, MutUntrackedOrigin], r2: Float32, mut result: KDTreeResultVector) raises:
@@ -554,7 +554,7 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
         comptime if Self.sort_results:
             def cmp_fn(a: KDTreeResult, b: KDTreeResult) -> Bool:
                 return a.dis < b.dis
-            sort(Span[KDTreeResult, origin_of(result._self._data)](unsafe_ptr= result._self._data.unsafe_ptr(), length= len(result)), cmp_fn)
+            sort(Span(unsafe_ptr= result._self._data.unsafe_ptr(), length= len(result)), cmp_fn)
 
     def r_count(self, qv: Span[Float32, MutUntrackedOrigin], r2: Float32) raises -> Int:
         # search for all within a ball of a certain radius
@@ -572,7 +572,7 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
 
     def r_nearest_around_point(self, idxin: Int, correltime: Int, r2: Float32,
                         mut result: KDTreeResultVector) raises:
-        var buf = alloc(Layout[Float32](count=self.dim)).unsafe_leak()
+        var buf = alloc(Layout[Float32](length=self.dim)).unsafe_leak()
         var qv = Span(unsafe_ptr=buf, length=self.dim) #  query vector
 
         result._self.clear()
@@ -593,10 +593,10 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
         comptime if Self.sort_results:
             def cmp_fn(a: KDTreeResult, b: KDTreeResult) -> Bool:
                 return a.dis < b.dis
-            sort(Span[KDTreeResult, origin_of(result._self._data)](unsafe_ptr= result._self._data.unsafe_ptr(), length= len(result)), cmp_fn)
+            sort(Span(unsafe_ptr= result._self._data.unsafe_ptr(), length= len(result)), cmp_fn)
 
     def r_count_around_point(self, idxin: Int, correltime: Int, r2: Float32) raises -> Int:
-        var buf = alloc(Layout[Float32](count=self.dim)).unsafe_leak()
+        var buf = alloc(Layout[Float32](length=self.dim)).unsafe_leak()
         var qv = Span(unsafe_ptr=buf, length=self.dim) #  query vector
 
         for i in range(self.dim):

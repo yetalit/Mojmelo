@@ -2,9 +2,9 @@ from mojmelo.DBSCAN import DBSCAN
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.utils.utils import ids_to_numpy
 from std.python import Python
-import std.random as random
+from std import random
 from std.benchmark import keep
-import std.time as time
+from std import time
 
 def main() raises:
     random.seed()

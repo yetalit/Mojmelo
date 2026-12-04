@@ -57,7 +57,7 @@ struct Matrix[Type: DType]:
     var layout: MatLayout
 
     def __init__(out self, shape: Tuple[Int, Int]):
-        self.data = alloc(Layout[Scalar[Self.Type]](count=shape[0] * shape[1])).unsafe_leak()
+        self.data = alloc(Layout[Scalar[Self.Type]](length=shape[0] * shape[1])).unsafe_leak()
         self.layout = MatLayout(shape)
 
     @inline(.nodebug)
@@ -131,8 +131,7 @@ def pack_A[
 ) -> Matrix[Type]:
     var num_panels = (Ac.shape[0]() + mr - 1) // mr
 
-    @__parameter
-    def pack_panel(idx: Int):
+    def pack_panel(idx: Int) {imm}:
         var i = idx * mr
         var dst_ptr = Ac_buffer.unsafe_offset(i * Ac.shape[1]())
         var src_ptr = Ac.data.unsafe_offset(i * Ac.stride[0]())
@@ -153,7 +152,7 @@ def pack_A[
         for i in range(num_panels):
             pack_panel(i)
     else:
-        parallelize[pack_panel](num_panels, num_performance_cores())
+        parallelize(pack_panel, num_panels, num_performance_cores())
 
     var Ac_layout = MatLayout(
         (roundup(Ac.shape[0](), mr), Ac.shape[1]()), (1, mr)
@@ -267,8 +266,7 @@ def macro_kernel[
 ](mut Cc: Matrix[Type], Ac: Matrix[Type], Bc: Matrix[Type]):
     var n_threads = num_performance_cores()
 
-    @__parameter
-    def parallelize_ir(idx: Int):
+    def parallelize_ir(idx: Int) {imm}:
         var ir = idx * mr
         var Ar = Matrix(Ac.data.unsafe_offset(ir * Ac.shape[1]()), (mr, Ac.shape[1]()))
         for jr in range(0, Bc.shape[1](), nr):
@@ -283,7 +281,7 @@ def macro_kernel[
             else:
                 micro_kernel[mr, nr, True](Cr, Ar, Br)
 
-    parallelize[parallelize_ir]((Ac.shape[0]() + mr - 1) // mr, n_threads)
+    parallelize(parallelize_ir, (Ac.shape[0]() + mr - 1) // mr, n_threads)
 
 
 @inline(.always)
@@ -298,18 +296,17 @@ def loop_n[
 
     var num_tiles = (N + nc_actual - 1) // nc_actual
 
-    @__parameter
-    def process_tile(tile_idx: Int):
+    def process_tile(tile_idx: Int) {imm}:
         var j = tile_idx * nc_actual
         var tile_n = min(N - j, nc_actual)
 
-        var Bc_buffer = alloc(Layout[Scalar[Type], alignment=.of_bytes[64]()](count=kc * nc_actual * size_of[Type]())).unsafe_leak()
+        var Bc_buffer = alloc(Layout[Scalar[Type], alignment=.of_bytes[64]()](length=kc * nc_actual * size_of[Type]())).unsafe_leak()
         var Bc = pack_B[kc, nr](Bc_buffer, B.slice(0, j, B.shape[0](), tile_n))
         var Cc = C.slice(0, j, C.shape[0](), tile_n)
         macro_kernel[mr, nr](Cc, A, Bc)
         Bc_buffer.unsafe_free()
 
-    parallelize[process_tile](num_tiles, num_tiles)
+    parallelize(process_tile, num_tiles, num_tiles)
 
 
 @inline(.always)
@@ -320,7 +317,7 @@ def matmul_impl[
     var N = C.shape[1]()
     var K = A.shape[1]()
 
-    var Ac_buffer = alloc(Layout[Scalar[Type], alignment=.of_bytes[64]()](count=mc * kc * size_of[Type]())).unsafe_leak()
+    var Ac_buffer = alloc(Layout[Scalar[Type], alignment=.of_bytes[64]()](length=mc * kc * size_of[Type]())).unsafe_leak()
 
     for i in range(0, M, mc):
         var Cb = C.slice(i, 0, min(M - i, mc), N)
@@ -341,12 +338,10 @@ def matmul_params[Type: DType]() -> IndexList[5]:
     comptime N = simd_width_of[Type]()
     comptime Vectors = 32 if CompilationTarget.is_apple_silicon() else 16
 
-    @__parameter
     def compute_kc[mr: Int, nr: Int]() -> Int:
         comptime CBr = Int((L1_ASSOCIATIVITY - 1) / (1 + mr / nr))
         return (CBr * L1_CACHE_SIZE) // (nr * size_of[Type]() * L1_ASSOCIATIVITY)
 
-    @__parameter
     def compute_params[C: Int]() -> IndexList[5]:
         comptime p = C // (intsqrt[C]() + 1)
         comptime mr = C // p - 1

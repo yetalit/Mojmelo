@@ -93,10 +93,9 @@ def apply_householder_left(mut M: Mat, essential: Vec, tau: RealScalar):
         for j in range(cols):
             _householder_left_update_col(base.unsafe_offset(j * col_stride), ess_data, ess_stride, ess_len, tau)
     else:
-        @__parameter
-        def process_col(j: Int):
+        def process_col(j: Int) {imm}:
             _householder_left_update_col(base.unsafe_offset(j * col_stride), ess_data, ess_stride, ess_len, tau)
-        parallelize[process_col](cols)
+        parallelize(process_col, cols)
 
 @inline(.always)
 def _householder_right_update_row(
@@ -133,10 +132,9 @@ def apply_householder_right(mut M: Mat, essential: Vec, tau: RealScalar):
         for i in range(rows):
             _householder_right_update_row(base.unsafe_offset(i), col_stride, ess_data, ess_stride, ess_len, tau)
     else:
-        @__parameter
-        def process_row(i: Int):
+        def process_row(i: Int) {imm}:
             _householder_right_update_row(base.unsafe_offset(i), col_stride, ess_data, ess_stride, ess_len, tau)
-        parallelize[process_row](rows)
+        parallelize(process_row, rows)
 
 # ------------------------------------------------------------------------------
 # Compact-WY blocked application of a panel of `plen` Householder reflectors.
@@ -212,8 +210,7 @@ def matvec(A: Mat, x: Vec) -> Vec:
     var cs = A.col_stride
     var nchunks = (m + GEMV_ROW_CHUNK - 1) // GEMV_ROW_CHUNK
 
-    @__parameter
-    def do_chunk(c: Int):
+    def do_chunk(c: Int) {imm}:
         var r0 = c * GEMV_ROW_CHUNK
         var rlen = min(GEMV_ROW_CHUNK, m - r0)
         var yc = yp.unsafe_offset(r0)
@@ -255,7 +252,7 @@ def matvec(A: Mat, x: Vec) -> Vec:
         for c in range(nchunks):
             do_chunk(c)
     else:
-        parallelize[do_chunk](nchunks)
+        parallelize(do_chunk, nchunks)
     return y^
 
 @inline(.always)
@@ -273,14 +270,13 @@ def matTvec(A: Mat, x: Vec) -> Vec:
     var group = max(1, 32768 // max(m, 1))
     var ngroups = (n + group - 1) // group
 
-    @__parameter
-    def do_group(g: Int):
+    def do_group(g: Int) {group, n, mut y, A, x}:
         var j0 = g * group
         var j1 = min(n, j0 + group)
         for j in range(j0, j1):
             y[j] = vec_dot(A.col(j), x)
 
-    parallelize[do_group](ngroups)
+    parallelize(do_group, ngroups)
     return y^
 
 @inline(.always)

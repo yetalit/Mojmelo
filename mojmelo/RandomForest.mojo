@@ -67,7 +67,7 @@ struct RandomForest(CV, Copyable):
 
     def fit(mut self, X: Matrix, y: Matrix) raises:
         """Build a forest of trees from the training set."""
-        self.trees = alloc(Layout[DecisionTree](count=self.n_trees)).unsafe_leak()
+        self.trees = alloc(Layout[DecisionTree](length=self.n_trees)).unsafe_leak()
         var _y = y if y.width == 1 else y.reshape(y.size, 1)
         var n_feats = self.n_feats
         if self.n_feats < 1:
@@ -75,8 +75,8 @@ struct RandomForest(CV, Copyable):
                 n_feats = X.width
             else:
                 n_feats = math.sqrt(X.width)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {imm}:
             var tree = DecisionTree(
                 min_samples_split = self.min_samples_split,
                 max_depth = self.max_depth,
@@ -91,7 +91,7 @@ struct RandomForest(CV, Copyable):
                 print('Error:', e)
             self.trees.unsafe_offset(i).unsafe_write(tree)
             self.trees[unsafe_offset=i]._moveinit_(tree)
-        parallelize[p](self.n_trees)
+        parallelize(p, self.n_trees)
 
     def predict(self, X: Matrix) raises -> Matrix:
         """Predict class or regression value for X.
@@ -100,22 +100,22 @@ struct RandomForest(CV, Copyable):
             The predicted values.
         """
         var tree_preds = Matrix(X.height, self.n_trees)
-        @__parameter
-        def predict_per_tree(i: Int):
+
+        def predict_per_tree(i: Int) {mut tree_preds, self, X}:
             try:
                 tree_preds['', i] = self.trees[unsafe_offset=i].predict(X)
             except e:
                 print('Error:', e)
-        parallelize[predict_per_tree](self.n_trees)
+        parallelize(predict_per_tree, self.n_trees)
 
         var y_predicted = Matrix(X.height, 1)
-        @__parameter
-        def predict_per_sample(i: Int):
+
+        def predict_per_sample(i: Int) {imm}:
             try:
                 y_predicted.data[unsafe_offset=i] = _predict(tree_preds[i], self.criterion)
             except e:
                 print('Error:', e)
-        parallelize[predict_per_sample](tree_preds.height)
+        parallelize(predict_per_sample, tree_preds.height)
         return y_predicted^
 
     def save(self, path: String) raises:
@@ -161,7 +161,7 @@ struct RandomForest(CV, Copyable):
                 raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             model.criterion = materialize[Self.criterion_ids]()[f.read_bytes(1)[0]]
             model.n_trees = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
-            model.trees = alloc(Layout[DecisionTree](count=model.n_trees)).unsafe_leak()
+            model.trees = alloc(Layout[DecisionTree](length=model.n_trees)).unsafe_leak()
             for t_i in range(model.n_trees):
                 var tree = DecisionTree()
                 var node_size = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
@@ -173,7 +173,7 @@ struct RandomForest(CV, Copyable):
                     var left = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
                     var right = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
                     var value = f.read_bytes(4).unsafe_ptr().unsafe_bitcast[Float32]()[]
-                    var node = alloc(Layout[Node](count=1)).unsafe_leak()
+                    var node = alloc(Layout[Node](length=1)).unsafe_leak()
                     node.unsafe_write(Node(feature=feature, threshold=threshold, value=value))
                     node_list.append(node)
                     children_index_list.append((left, right))

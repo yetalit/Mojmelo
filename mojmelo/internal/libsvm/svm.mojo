@@ -105,9 +105,9 @@ def kernel_precomputed(k: kernel_params, i: Int, j: Int) -> Float64:
     return k.x[unsafe_offset=i][unsafe_offset=Int(k.x[unsafe_offset=j][unsafe_offset=0].value)].value
 
 struct head_t(RegisterPassable):
-    var prev: OptionalPointer[head_t, MutUntrackedOrigin]
-    var next: OptionalPointer[head_t, MutUntrackedOrigin]	# a cicular list
-    var data: OptionalPointer[Float32, MutUntrackedOrigin]
+    var prev: Optional[Pointer[head_t, MutUntrackedOrigin]]
+    var next: Optional[Pointer[head_t, MutUntrackedOrigin]]	# a cicular list
+    var data: Optional[Pointer[Float32, MutUntrackedOrigin]]
     var _len: Int		# data[0,len) is cached in this entry
 
     @inline(.always)
@@ -124,14 +124,14 @@ struct head_t(RegisterPassable):
 struct Cache:
     var l: Int
     var size: UInt
-    var head: OptionalPointer[head_t, MutUntrackedOrigin]
+    var head: Optional[Pointer[head_t, MutUntrackedOrigin]]
     var lru_head: head_t
 
     @inline(.always)
     def __init__(out self, l_: Int, size_: UInt):
         self.l = l_
         self.size = (size_ - UInt(self.l * size_of[head_t]())) // 4
-        self.head = alloc(Layout[head_t](count=self.l)).unsafe_leak()
+        self.head = alloc(Layout[head_t](length=self.l)).unsafe_leak()
         unsafe_memset_zero(self.head.value(), self.l) # initialized to 0
         self.size = max(self.size, UInt(2) * UInt(self.l))  # cache must be large enough for two columns
         self.lru_head = head_t()
@@ -160,7 +160,7 @@ struct Cache:
         h[].next.value()[].prev = h
 
     @inline(.always)
-    def get_data(mut self, index: Int, data: Pointer[OptionalPointer[Float32, MutUntrackedOrigin], MutUntrackedOrigin], var _len: Int) -> Int:
+    def get_data(mut self, index: Int, data: Pointer[Optional[Pointer[Float32, MutUntrackedOrigin]], MutUntrackedOrigin], var _len: Int) -> Int:
         var h = self.head.value().unsafe_offset(index)
         if h[]._len:
             self.lru_delete(h)
@@ -173,11 +173,11 @@ struct Cache:
                 self.lru_delete(old)
                 old[].data.value().unsafe_free()
                 self.size += UInt(old[]._len)
-                old[].data = OptionalPointer[Float32, MutUntrackedOrigin]()
+                old[].data = Optional[Pointer[Float32, MutUntrackedOrigin]]()
                 old[]._len = 0
 
             # allocate new space
-            var new = alloc(Layout[Float32](count=_len)).unsafe_leak()
+            var new = alloc(Layout[Float32](length=_len)).unsafe_leak()
             if h[].data:
                 unsafe_memcpy(dest=new, src=h[].data.value(), count=h[]._len)
                 h[].data.value().unsafe_free()
@@ -219,7 +219,7 @@ struct Cache:
                     self.lru_delete(h)
                     h[].data.value().unsafe_free()
                     self.size += UInt(h[]._len)
-                    h[].data = OptionalPointer[Float32, MutUntrackedOrigin]()
+                    h[].data = Optional[Pointer[Float32, MutUntrackedOrigin]]()
                     h[]._len = 0
             h=h[].next.value()
 
@@ -243,17 +243,17 @@ trait QMatrix:
 #    var kernel_function: def(kernel_params, Int, Int) -> Float64
 #
 #    @inline(.always)
-#    def __init__(out self, l: Int, x_: OptionalPointer[OptionalPointer[svm_node, MutUntrackedOrigin], MutUntrackedOrigin], param: svm_parameter):
-#        var x = alloc[OptionalPointer[svm_node, MutUntrackedOrigin]](l)
+#    def __init__(out self, l: Int, x_: Optional[Pointer[Optional[Pointer[svm_node, MutUntrackedOrigin], MutUntrackedOrigin], param: svm_parameter):
+#        var x = alloc[Optional[Pointer[svm_node, MutUntrackedOrigin]](l)
 #        unsafe_memcpy(dest=x, src=x_, count=l)
 #
-#        var x_square: OptionalPointer[Float64, MutUntrackedOrigin]
+#        var x_square: Optional[Pointer[Float64, MutUntrackedOrigin]
 #        if param.kernel_type == svm_parameter.RBF:
 #            x_square = alloc[Float64](l)
 #            for i in range(l):
 #                x_square[i] = dot(x[i], x[i])
 #        else:
-#            x_square = OptionalPointer[Float64, MutUntrackedOrigin]()
+#            x_square = Optional[Pointer[Float64, MutUntrackedOrigin]()
 #
 #        self._self = kernel_params(x, x_square, param.kernel_type, param.degree, param.gamma, param.coef0)
 #
@@ -410,16 +410,16 @@ struct Solver:
                     for j in range(self.active_size, self.l):
                         self.G[unsafe_offset=j] += alpha_i * Q_i[unsafe_offset=j].cast[DType.float64]()
 
-    def Solve[QM: QMatrix](mut self, l: Int, mut Q: QM, p_: OptionalPointer[Float64, MutUntrackedOrigin], y_: OptionalPointer[Int8, MutUntrackedOrigin],
+    def Solve[QM: QMatrix](mut self, l: Int, mut Q: QM, p_: Optional[Pointer[Float64, MutUntrackedOrigin]], y_: Optional[Pointer[Int8, MutUntrackedOrigin]],
                 alpha_: Pointer[Float64, MutUntrackedOrigin], Cp: Float64, Cn: Float64, eps: Float64, mut si: SolutionInfo, shrinking: Int):
         self.l = l
         self.QD = Pointer[Float64, MutUntrackedOrigin].unsafe_dangling()
         self.QD = Q.get_QD()
-        self.p = alloc(Layout[Float64](count=self.l)).unsafe_leak()
+        self.p = alloc(Layout[Float64](length=self.l)).unsafe_leak()
         unsafe_memcpy(dest=self.p, src=p_.value(), count=self.l)
-        self.y = alloc(Layout[Int8](count=self.l)).unsafe_leak()
+        self.y = alloc(Layout[Int8](length=self.l)).unsafe_leak()
         unsafe_memcpy(dest=self.y, src=y_.value(), count=self.l)
-        self.alpha = alloc(Layout[Float64](count=self.l)).unsafe_leak()
+        self.alpha = alloc(Layout[Float64](length=self.l)).unsafe_leak()
         unsafe_memcpy(dest=self.alpha, src=alpha_, count=self.l)
         self.Cp = Cp
         self.Cn = Cn
@@ -427,7 +427,7 @@ struct Solver:
         self.unshrink = False
 
         # initialize alpha_status
-        self.alpha_status = alloc(Layout[Int8](count=self.l)).unsafe_leak()
+        self.alpha_status = alloc(Layout[Int8](length=self.l)).unsafe_leak()
         for i in range(self.l):
             if self.alpha[unsafe_offset=i] >= (self.Cp if self.y[unsafe_offset=i] > 0 else self.Cn):
                 self.alpha_status[unsafe_offset=i] = self.UPPER_BOUND
@@ -440,14 +440,14 @@ struct Solver:
         try:
             self.active_set = fill_indices(self.l)
         except:
-            self.active_set = alloc(Layout[Int](count=self.l)).unsafe_leak()
+            self.active_set = alloc(Layout[Int](length=self.l)).unsafe_leak()
             for i in range(self.l):
                 self.active_set[unsafe_offset=i] = i
         self.active_size = self.l
 
         # initialize gradient
-        self.G = alloc(Layout[Float64](count=self.l)).unsafe_leak()
-        self.G_bar = alloc(Layout[Float64](count=self.l)).unsafe_leak()
+        self.G = alloc(Layout[Float64](length=self.l)).unsafe_leak()
+        self.G_bar = alloc(Layout[Float64](length=self.l)).unsafe_leak()
         unsafe_memcpy(dest=self.G, src=self.p, count=self.l)
         unsafe_memset_zero(self.G_bar, self.l)
 
@@ -464,7 +464,7 @@ struct Solver:
         # optimization step
 
         var iter = 0
-        var max_iter = max(10000000, Int.MAX if self.l>Int.MAX//100 else 100*self.l)
+        var max_iter = max(10000000, Int.max if self.l>Int.max//100 else 100*self.l)
         var counter = min(self.l,1000)+1
 
         while iter < max_iter:
@@ -882,18 +882,18 @@ struct Solver_NU:
                     for j in range(self.active_size, self.l):
                         self.G[unsafe_offset=j] += alpha_i * Q_i[unsafe_offset=j].cast[DType.float64]()
 
-    def Solve[QM: QMatrix](mut self, l: Int, mut Q: QM, p_: OptionalPointer[Float64, MutUntrackedOrigin], y_: OptionalPointer[Int8, MutUntrackedOrigin],
+    def Solve[QM: QMatrix](mut self, l: Int, mut Q: QM, p_: Optional[Pointer[Float64, MutUntrackedOrigin]], y_: Optional[Pointer[Int8, MutUntrackedOrigin]],
                 alpha_: Pointer[Float64, MutUntrackedOrigin], Cp: Float64, Cn: Float64, eps: Float64, si: SolutionInfo, shrinking: Int):
         self.si = si
         # Solve
         self.l = l
         self.QD = Pointer[Float64, MutUntrackedOrigin].unsafe_dangling()
         self.QD = Q.get_QD()
-        self.p = alloc(Layout[Float64](count=self.l)).unsafe_leak()
+        self.p = alloc(Layout[Float64](length=self.l)).unsafe_leak()
         unsafe_memcpy(dest=self.p, src=p_.value(), count=self.l)
-        self.y = alloc(Layout[Int8](count=self.l)).unsafe_leak()
+        self.y = alloc(Layout[Int8](length=self.l)).unsafe_leak()
         unsafe_memcpy(dest=self.y, src=y_.value(), count=self.l)
-        self.alpha = alloc(Layout[Float64](count=self.l)).unsafe_leak()
+        self.alpha = alloc(Layout[Float64](length=self.l)).unsafe_leak()
         unsafe_memcpy(dest=self.alpha, src=alpha_, count=self.l)
         self.Cp = Cp
         self.Cn = Cn
@@ -901,7 +901,7 @@ struct Solver_NU:
         self.unshrink = False
 
         # initialize alpha_status
-        self.alpha_status = alloc(Layout[Int8](count=self.l)).unsafe_leak()
+        self.alpha_status = alloc(Layout[Int8](length=self.l)).unsafe_leak()
         for i in range(self.l):
             if self.alpha[unsafe_offset=i] >= (self.Cp if self.y[unsafe_offset=i] > 0 else self.Cn):
                 self.alpha_status[unsafe_offset=i] = self.UPPER_BOUND
@@ -914,14 +914,14 @@ struct Solver_NU:
         try:
             self.active_set = fill_indices(self.l)
         except:
-            self.active_set = alloc(Layout[Int](count=self.l)).unsafe_leak()
+            self.active_set = alloc(Layout[Int](length=self.l)).unsafe_leak()
             for i in range(self.l):
                 self.active_set[unsafe_offset=i] = i
         self.active_size = self.l
 
         # initialize gradient
-        self.G = alloc(Layout[Float64](count=self.l)).unsafe_leak()
-        self.G_bar = alloc(Layout[Float64](count=self.l)).unsafe_leak()
+        self.G = alloc(Layout[Float64](length=self.l)).unsafe_leak()
+        self.G_bar = alloc(Layout[Float64](length=self.l)).unsafe_leak()
         unsafe_memcpy(dest=self.G, src=self.p, count=self.l)
         unsafe_memset_zero(self.G_bar, self.l)
 
@@ -938,7 +938,7 @@ struct Solver_NU:
         # optimization step
 
         var iter = 0
-        var max_iter = max(10000000, Int.MAX if self.l>Int.MAX//100 else 100*self.l)
+        var max_iter = max(10000000, Int.max if self.l>Int.max//100 else 100*self.l)
         var counter = min(self.l,1000)+1
 
         while iter < max_iter:
@@ -1292,14 +1292,14 @@ struct SVC_Q(QMatrix):
     var kernel_function: def(kernel_params, Int, Int) thin -> Float64
 
     @inline(.always)
-    def __init__(out self, prob: svm_problem, param: svm_parameter, y_: OptionalPointer[Int8, MutUntrackedOrigin]):
+    def __init__(out self, prob: svm_problem, param: svm_parameter, y_: Optional[Pointer[Int8, MutUntrackedOrigin]]):
         # Kernel
-        var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=prob.l)).unsafe_leak()
+        var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=prob.l)).unsafe_leak()
         unsafe_memcpy(dest=x, src=prob.x, count=prob.l)
 
         var x_square: Pointer[Float64, MutUntrackedOrigin]
         if param.kernel_type == svm_parameter.RBF:
-            x_square = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+            x_square = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
             for i in range(prob.l):
                 x_square[unsafe_offset=i] = dot(x[unsafe_offset=i], x[unsafe_offset=i])
         else:
@@ -1320,23 +1320,22 @@ struct SVC_Q(QMatrix):
         else:
             self.kernel_function = kernel_linear
         ##
-        self.y = alloc(Layout[Int8](count=prob.l)).unsafe_leak()
+        self.y = alloc(Layout[Int8](length=prob.l)).unsafe_leak()
         unsafe_memcpy(dest=self.y, src=y_.value(), count=prob.l)
 
         self.cache = Cache(prob.l, UInt(Int(param.cache_size*(1<<20))))
 
-        self.QD = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+        self.QD = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
         for i in range(prob.l):
             self.QD[unsafe_offset=i] = self.kernel_function(self._self, i,i)
 
     def get_Q(mut self, i: Int, _len: Int) -> Pointer[Float32, MutUntrackedOrigin]:
-        var data = OptionalPointer[Float32, MutUntrackedOrigin]()
-        var start = self.cache.get_data(i, Pointer[OptionalPointer[Float32, MutUntrackedOrigin], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),_len)
+        var data = Optional[Pointer[Float32, MutUntrackedOrigin]]()
+        var start = self.cache.get_data(i, Pointer[Optional[Pointer[Float32, MutUntrackedOrigin]], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),_len)
         if start < _len:
-            @__parameter
-            def p(j: Int):
+            def p(j: Int) {imm}:
                 data.value()[unsafe_offset=j+start] = ((self.y[unsafe_offset=i]*self.y[unsafe_offset=j+start]).cast[DType.float64]()*self.kernel_function(self._self, i,j+start)).cast[DType.float32]()
-            parallelize[p](_len - start)
+            parallelize(p, _len - start)
         return data.value()
 
     def get_QD(self) -> Pointer[Float64, MutUntrackedOrigin]:
@@ -1371,12 +1370,12 @@ struct ONE_CLASS_Q(QMatrix):
     @inline(.always)
     def __init__(out self, prob: svm_problem, param: svm_parameter):
         # Kernel
-        var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=prob.l)).unsafe_leak()
+        var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=prob.l)).unsafe_leak()
         unsafe_memcpy(dest=x, src=prob.x, count=prob.l)
 
         var x_square: Pointer[Float64, MutUntrackedOrigin]
         if param.kernel_type == svm_parameter.RBF:
-            x_square = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+            x_square = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
             for i in range(prob.l):
                 x_square[unsafe_offset=i] = dot(x[unsafe_offset=i], x[unsafe_offset=i])
         else:
@@ -1399,13 +1398,13 @@ struct ONE_CLASS_Q(QMatrix):
         ##
         self.cache = Cache(prob.l, UInt(Int(param.cache_size*(1<<20))))
 
-        self.QD = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+        self.QD = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
         for i in range(prob.l):
             self.QD[unsafe_offset=i] = self.kernel_function(self._self, i,i)
 
     def get_Q(mut self, i: Int, _len: Int) -> Pointer[Float32, MutUntrackedOrigin]:
-        var data = OptionalPointer[Float32, MutUntrackedOrigin]()
-        var start = self.cache.get_data(i, Pointer[OptionalPointer[Float32, MutUntrackedOrigin], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),_len)
+        var data = Optional[Pointer[Float32, MutUntrackedOrigin]]()
+        var start = self.cache.get_data(i, Pointer[Optional[Pointer[Float32, MutUntrackedOrigin]], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),_len)
         if start < _len:
             for j in range(start, _len):
                 data.value()[unsafe_offset=j] = self.kernel_function(self._self, i,j).cast[DType.float32]()
@@ -1436,7 +1435,7 @@ struct SVR_Q(QMatrix):
     var sign: Pointer[Int8, MutUntrackedOrigin]
     var index: Pointer[Int, MutUntrackedOrigin]
     var next_buffer: Int
-    var buffer: Array[OptionalPointer[Float32, MutUntrackedOrigin], 2]
+    var buffer: Array[Optional[Pointer[Float32, MutUntrackedOrigin]], 2]
     var QD: Pointer[Float64, MutUntrackedOrigin]
 
     var _self: kernel_params
@@ -1446,12 +1445,12 @@ struct SVR_Q(QMatrix):
     @inline(.always)
     def __init__(out self, prob: svm_problem, param: svm_parameter):
         # Kernel
-        var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=prob.l)).unsafe_leak()
+        var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=prob.l)).unsafe_leak()
         unsafe_memcpy(dest=x, src=prob.x, count=prob.l)
 
         var x_square: Pointer[Float64, MutUntrackedOrigin]
         if param.kernel_type == svm_parameter.RBF:
-            x_square = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+            x_square = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
             for i in range(prob.l):
                 x_square[unsafe_offset=i] = dot(x[unsafe_offset=i], x[unsafe_offset=i])
         else:
@@ -1474,9 +1473,9 @@ struct SVR_Q(QMatrix):
         ##
         self.l = prob.l
         self.cache = Cache(self.l, UInt(Int(param.cache_size*(1<<20))))
-        self.QD = alloc(Layout[Float64](count=2*self.l)).unsafe_leak()
-        self.sign = alloc(Layout[Int8](count=2*self.l)).unsafe_leak()
-        self.index = alloc(Layout[Int](count=2*self.l)).unsafe_leak()
+        self.QD = alloc(Layout[Float64](length=2*self.l)).unsafe_leak()
+        self.sign = alloc(Layout[Int8](length=2*self.l)).unsafe_leak()
+        self.index = alloc(Layout[Int](length=2*self.l)).unsafe_leak()
         for k in range(self.l):
             self.sign[unsafe_offset=k] = 1
             self.sign[unsafe_offset=k+self.l] = -1
@@ -1484,7 +1483,7 @@ struct SVR_Q(QMatrix):
             self.index[unsafe_offset=k+self.l] = k
             self.QD[unsafe_offset=k] = self.kernel_function(self._self, k,k)
             self.QD[unsafe_offset=k+self.l] = self.QD[unsafe_offset=k]
-        self.buffer: Array[OptionalPointer[Float32, MutUntrackedOrigin], 2] = [alloc(Layout[Float32](count=2*self.l)).unsafe_leak(), alloc(Layout[Float32](count=2*self.l)).unsafe_leak()]
+        self.buffer: Array[Optional[Pointer[Float32, MutUntrackedOrigin]], 2] = [alloc(Layout[Float32](length=2*self.l)).unsafe_leak(), alloc(Layout[Float32](length=2*self.l)).unsafe_leak()]
         self.next_buffer = 0
 
     def swap_index(self, i: Int, j: Int):
@@ -1493,13 +1492,12 @@ struct SVR_Q(QMatrix):
         swap(self.QD[unsafe_offset=i],self.QD[unsafe_offset=j])
 
     def get_Q(mut self, i: Int, _len: Int) -> Pointer[Float32, MutUntrackedOrigin]:
-        var data = OptionalPointer[Float32, MutUntrackedOrigin]()
+        var data = Optional[Pointer[Float32, MutUntrackedOrigin]]()
         var real_i = self.index[unsafe_offset=i]
-        if self.cache.get_data(real_i, Pointer[OptionalPointer[Float32, MutUntrackedOrigin], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),self.l) < self.l:
-            @__parameter
-            def p(j: Int):
+        if self.cache.get_data(real_i, Pointer[Optional[Pointer[Float32, MutUntrackedOrigin]], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),self.l) < self.l:
+            def p(j: Int) {imm}:
                 data.value()[unsafe_offset=j] = self.kernel_function(self._self, real_i,j).cast[DType.float32]()
-            parallelize[p](self.l)
+            parallelize(p, self.l)
         # reorder and copy
         var buf = self.buffer[self.next_buffer]
         self.next_buffer = 1 - self.next_buffer
@@ -1531,8 +1529,8 @@ def solve_c_svc(
     prob: svm_problem, param: svm_parameter,
     alpha: Pointer[Float64, MutUntrackedOrigin], mut si: SolutionInfo, Cp: Float64, Cn: Float64):
     var l = prob.l
-    var minus_ones = alloc(Layout[Float64](count=l)).unsafe_leak()
-    var y = alloc(Layout[Int8](count=l)).unsafe_leak()
+    var minus_ones = alloc(Layout[Float64](length=l)).unsafe_leak()
+    var y = alloc(Layout[Int8](length=l)).unsafe_leak()
 
     unsafe_memset_zero(alpha, l)
     for i in range(l):
@@ -1563,7 +1561,7 @@ def solve_nu_svc(
     var l = prob.l
     var nu = param.nu
 
-    var y = alloc(Layout[Int8](count=l)).unsafe_leak()
+    var y = alloc(Layout[Int8](length=l)).unsafe_leak()
 
     for i in range(l):
         if prob.y[unsafe_offset=i]>0:
@@ -1582,7 +1580,7 @@ def solve_nu_svc(
             alpha[unsafe_offset=i] = min(1.0,sum_neg)
             sum_neg -= alpha[unsafe_offset=i]
 
-    var zeros = alloc(Layout[Float64](count=l)).unsafe_leak()
+    var zeros = alloc(Layout[Float64](length=l)).unsafe_leak()
     unsafe_memset_zero(zeros, l)
 
     var s = Solver_NU()
@@ -1606,8 +1604,8 @@ def solve_one_class(
     prob: svm_problem, param: svm_parameter,
     alpha: Pointer[Float64, MutUntrackedOrigin], mut si: SolutionInfo):
     var l = prob.l
-    var zeros = alloc(Layout[Float64](count=l)).unsafe_leak()
-    var ones = alloc(Layout[Int8](count=l)).unsafe_leak()
+    var zeros = alloc(Layout[Float64](length=l)).unsafe_leak()
+    var ones = alloc(Layout[Int8](length=l)).unsafe_leak()
 
     var n = Int(param.nu*Float64(prob.l))	# # of alpha's at upper bound
 
@@ -1632,9 +1630,9 @@ def solve_epsilon_svr(
     prob: svm_problem, param: svm_parameter,
     alpha: Pointer[Float64, MutUntrackedOrigin], mut si: SolutionInfo):
     var l = prob.l
-    var alpha2 = alloc(Layout[Float64](count=2*l)).unsafe_leak()
-    var linear_term = alloc(Layout[Float64](count=2*l)).unsafe_leak()
-    var y = alloc(Layout[Int8](count=2*l)).unsafe_leak()
+    var alpha2 = alloc(Layout[Float64](length=2*l)).unsafe_leak()
+    var linear_term = alloc(Layout[Float64](length=2*l)).unsafe_leak()
+    var y = alloc(Layout[Int8](length=2*l)).unsafe_leak()
 
     for i in range(l):
         alpha2[unsafe_offset=i] = 0
@@ -1664,9 +1662,9 @@ def solve_nu_svr(
     alpha: Pointer[Float64, MutUntrackedOrigin], mut si: SolutionInfo):
     var l = prob.l
     var C = param.C
-    var alpha2 = alloc(Layout[Float64](count=2*l)).unsafe_leak()
-    var linear_term = alloc(Layout[Float64](count=2*l)).unsafe_leak()
-    var y = alloc(Layout[Int8](count=2*l)).unsafe_leak()
+    var alpha2 = alloc(Layout[Float64](length=2*l)).unsafe_leak()
+    var linear_term = alloc(Layout[Float64](length=2*l)).unsafe_leak()
+    var y = alloc(Layout[Int8](length=2*l)).unsafe_leak()
 
     var sum = C * param.nu * Float64(l) / 2
     for i in range(l):
@@ -1696,13 +1694,13 @@ def solve_nu_svr(
 #
 @fieldwise_init
 struct decision_function(RegisterPassable, Copyable):
-    var alpha: OptionalPointer[Float64, MutUntrackedOrigin]
+    var alpha: Optional[Pointer[Float64, MutUntrackedOrigin]]
     var rho: Float64
 
 def svm_train_one(
     prob: svm_problem, param: svm_parameter,
     Cp: Float64, Cn: Float64) -> decision_function:
-    var alpha = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+    var alpha = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
     var si = SolutionInfo()
     if param.svm_type == svm_parameter.C_SVC:
         solve_c_svc(prob,param,alpha,si,Cp,Cn)
@@ -1750,7 +1748,7 @@ def sigmoid_train(
     var eps=1e-5
     var hiTarget=(prior1+1.0)/(prior1+2.0)
     var loTarget=1/(prior0+2.0)
-    var t= alloc(Layout[Float64](count=l)).unsafe_leak()
+    var t= alloc(Layout[Float64](length=l)).unsafe_leak()
     var fApB: Float64; var p: Float64; var q: Float64; var h11: Float64; var h22: Float64; var h21: Float64
     var g1: Float64; var g2: Float64; var det: Float64; var dA: Float64; var dB: Float64; var gd: Float64
     var stepsize: Float64; var newA: Float64; var newB: Float64; var newf: Float64; var d1: Float64; var d2: Float64
@@ -1848,14 +1846,14 @@ def sigmoid_predict(decision_value: Float64, A: Float64, B: Float64) -> Float64:
 # Method 2 from the multiclass_prob paper by Wu, Lin, and Weng to predict probabilities
 def multiclass_probability(k: Int, r: Pointer[Pointer[Float64, MutUntrackedOrigin], MutUntrackedOrigin], p: Pointer[Float64, MutUntrackedOrigin]):
     var max_iter=max(100,k)
-    var Q=alloc(Layout[Pointer[Float64, MutUntrackedOrigin]](count=k)).unsafe_leak()
-    var Qp=alloc(Layout[Float64](count=k)).unsafe_leak()
+    var Q=alloc(Layout[Pointer[Float64, MutUntrackedOrigin]](length=k)).unsafe_leak()
+    var Qp=alloc(Layout[Float64](length=k)).unsafe_leak()
     var pQp: Float64
     var eps=0.005/Float64(k)
 
     for t in range(k):
         p[unsafe_offset=t]=1.0/Float64(k)  # Valid if k = 1
-        Q[unsafe_offset=t]=alloc(Layout[Float64](count=k)).unsafe_leak()
+        Q[unsafe_offset=t]=alloc(Layout[Float64](length=k)).unsafe_leak()
         Q[unsafe_offset=t][unsafe_offset=t]=0
         for j in range(t):
             Q[unsafe_offset=t][unsafe_offset=t]+=r[unsafe_offset=j][unsafe_offset=t]*r[unsafe_offset=j][unsafe_offset=t]
@@ -1905,13 +1903,13 @@ def svm_binary_svc_probability(
     Cp: Float64, Cn: Float64, mut probA: Float64, mut probB: Float64):
     var nr_fold = 5
     var perm: Pointer[Int, MutUntrackedOrigin]
-    var dec_values = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+    var dec_values = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
 
     # random shuffle
     try:
         perm = fill_indices(prob.l)
     except:
-        perm = alloc(Layout[Int](count=prob.l)).unsafe_leak()
+        perm = alloc(Layout[Int](length=prob.l)).unsafe_leak()
         for i in range(prob.l):
             perm[unsafe_offset=i]=i
 
@@ -1926,8 +1924,8 @@ def svm_binary_svc_probability(
         var subprob = svm_problem()
 
         subprob.l = prob.l-(end-begin)
-        subprob.x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=subprob.l)).unsafe_leak()
-        subprob.y = alloc(Layout[Float64](count=subprob.l)).unsafe_leak()
+        subprob.x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=subprob.l)).unsafe_leak()
+        subprob.y = alloc(Layout[Float64](length=subprob.l)).unsafe_leak()
 
         for j in range(begin):
             subprob.x[unsafe_offset=k] = prob.x[unsafe_offset=perm[unsafe_offset=j]]
@@ -1960,8 +1958,8 @@ def svm_binary_svc_probability(
             subparam.probability=0
             subparam.C=1.0
             subparam.nr_weight=2
-            subparam.weight_label = alloc(Layout[Int](count=2)).unsafe_leak()
-            subparam.weight = alloc(Layout[Float64](count=2)).unsafe_leak()
+            subparam.weight_label = alloc(Layout[Int](length=2)).unsafe_leak()
+            subparam.weight = alloc(Layout[Float64](length=2)).unsafe_leak()
             subparam.weight_label.value()[unsafe_offset=0]=+1
             subparam.weight_label.value()[unsafe_offset=1]=-1
             subparam.weight.value()[unsafe_offset=0]=Cp
@@ -2000,9 +1998,9 @@ def predict_one_class_probability(model: svm_model, dec_value: Float64) -> Float
     return prob_estimate
 
 # Get parameters for one-class SVM probability estimates
-def svm_one_class_probability(prob: svm_problem, model: svm_model, prob_density_marks: OptionalPointer[Float64, MutUntrackedOrigin]) -> Int:
-    var dec_values = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
-    var pred_results = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+def svm_one_class_probability(prob: svm_problem, model: svm_model, prob_density_marks: Optional[Pointer[Float64, MutUntrackedOrigin]]) -> Int:
+    var dec_values = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
+    var pred_results = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
     var ret = 0
     var nr_marks = 10
 
@@ -2028,7 +2026,7 @@ def svm_one_class_probability(prob: svm_problem, model: svm_model, prob_density_
         ret = -1
     else:
         # Binning by density
-        var tmp_marks = alloc(Layout[Float64](count=nr_marks+1)).unsafe_leak()
+        var tmp_marks = alloc(Layout[Float64](length=nr_marks+1)).unsafe_leak()
         var mid = nr_marks//2
         for i in range(mid):
             tmp_marks[unsafe_offset=i] = dec_values[unsafe_offset=i*neg_counter//mid]
@@ -2047,7 +2045,7 @@ def svm_one_class_probability(prob: svm_problem, model: svm_model, prob_density_
 # Return parameter of a Laplace distribution
 def svm_svr_probability(prob: svm_problem, param: svm_parameter) -> Float64:
     var nr_fold = 5
-    var ymv = alloc(Layout[Float64](count=prob.l)).unsafe_leak()
+    var ymv = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
     var mae = 0.0
 
     var newparam = param.copy()
@@ -2072,13 +2070,13 @@ def svm_svr_probability(prob: svm_problem, param: svm_parameter) -> Float64:
 
 # label: label name, start: begin of each class, count: #data of classes, perm: indices to the original data
 # perm, length l, must be allocated before calling this subroutine
-def svm_group_classes(prob: svm_problem, mut nr_class_ret: Int, mut label_ret: OptionalPointer[Int, MutUntrackedOrigin], mut start_ret: OptionalPointer[Int, MutUntrackedOrigin], mut count_ret: OptionalPointer[Int, MutUntrackedOrigin], perm: Pointer[Int, MutUntrackedOrigin]):
+def svm_group_classes(prob: svm_problem, mut nr_class_ret: Int, mut label_ret: Optional[Pointer[Int, MutUntrackedOrigin]], mut start_ret: Optional[Pointer[Int, MutUntrackedOrigin]], mut count_ret: Optional[Pointer[Int, MutUntrackedOrigin]], perm: Pointer[Int, MutUntrackedOrigin]):
     var l = prob.l
     var max_nr_class = 16
     var nr_class = 0
-    var label = alloc(Layout[Int](count=max_nr_class)).unsafe_leak()
-    var count = alloc(Layout[Int](count=max_nr_class)).unsafe_leak()
-    var data_label = alloc(Layout[Int](count=l)).unsafe_leak()
+    var label = alloc(Layout[Int](length=max_nr_class)).unsafe_leak()
+    var count = alloc(Layout[Int](length=max_nr_class)).unsafe_leak()
+    var data_label = alloc(Layout[Int](length=l)).unsafe_leak()
 
     for i in range(l):
         var this_label = Int(prob.y[unsafe_offset=i])
@@ -2092,11 +2090,11 @@ def svm_group_classes(prob: svm_problem, mut nr_class_ret: Int, mut label_ret: O
         data_label[unsafe_offset=i] = j
         if j == nr_class:
             if nr_class == max_nr_class:
-                var new = alloc(Layout[Int](count=max_nr_class*2)).unsafe_leak()
+                var new = alloc(Layout[Int](length=max_nr_class*2)).unsafe_leak()
                 unsafe_memcpy(dest=new, src=label, count=max_nr_class)
                 label.unsafe_free()
                 label = new
-                new = alloc(Layout[Int](count=max_nr_class*2)).unsafe_leak()
+                new = alloc(Layout[Int](length=max_nr_class*2)).unsafe_leak()
                 unsafe_memcpy(dest=new, src=count, count=max_nr_class)
                 count.unsafe_free()
                 count = new
@@ -2118,7 +2116,7 @@ def svm_group_classes(prob: svm_problem, mut nr_class_ret: Int, mut label_ret: O
             else:
                 data_label[unsafe_offset=i] = 0
 
-    var start = alloc(Layout[Int](count=nr_class)).unsafe_leak()
+    var start = alloc(Layout[Int](length=nr_class)).unsafe_leak()
     start[unsafe_offset=0] = 0
     for i in range(1,nr_class):
         start[unsafe_offset=i] = start[unsafe_offset=i-1]+count[unsafe_offset=i-1]
@@ -2138,23 +2136,23 @@ def svm_group_classes(prob: svm_problem, mut nr_class_ret: Int, mut label_ret: O
 #
 # Interface functions
 #
-def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_model, MutUntrackedOrigin]:
-    var model = alloc(Layout[svm_model](count=1)).unsafe_leak()
+def svm_train(prob: svm_problem, param: svm_parameter) -> Optional[Pointer[svm_model, MutUntrackedOrigin]]:
+    var model = alloc(Layout[svm_model](length=1)).unsafe_leak()
     model[].param = param.copy()
     model[].free_sv = 0
 
     if param.svm_type == svm_parameter.ONE_CLASS or param.svm_type == svm_parameter.EPSILON_SVR or param.svm_type == svm_parameter.NU_SVR:
         # regression or one-class-svm
         model[].nr_class = 2
-        model[].label = OptionalPointer[Int, MutUntrackedOrigin]()
-        model[].nSV = OptionalPointer[Int, MutUntrackedOrigin]()
-        model[].probA = OptionalPointer[Float64, MutUntrackedOrigin]()
-        model[].probB = OptionalPointer[Float64, MutUntrackedOrigin]()
-        model[].prob_density_marks = OptionalPointer[Float64, MutUntrackedOrigin]()
-        model[].sv_coef = alloc(Layout[OptionalPointer[Float64, MutUntrackedOrigin]](count=1)).unsafe_leak()
+        model[].label = Optional[Pointer[Int, MutUntrackedOrigin]]()
+        model[].nSV = Optional[Pointer[Int, MutUntrackedOrigin]]()
+        model[].probA = Optional[Pointer[Float64, MutUntrackedOrigin]]()
+        model[].probB = Optional[Pointer[Float64, MutUntrackedOrigin]]()
+        model[].prob_density_marks = Optional[Pointer[Float64, MutUntrackedOrigin]]()
+        model[].sv_coef = alloc(Layout[Optional[Pointer[Float64, MutUntrackedOrigin]]](length=1)).unsafe_leak()
 
         var f = svm_train_one(prob,param,0,0)
-        model[].rho = alloc(Layout[Float64](count=1)).unsafe_leak()
+        model[].rho = alloc(Layout[Float64](length=1)).unsafe_leak()
         model[].rho.value()[unsafe_offset=0] = f.rho
 
         var nSV = 0
@@ -2162,9 +2160,9 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
             if abs(f.alpha.value()[unsafe_offset=i]) > 0:
                 nSV += 1
         model[].l = nSV
-        model[].SV = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=nSV)).unsafe_leak()
-        model[].sv_coef.value()[unsafe_offset=0] = alloc(Layout[Float64](count=nSV)).unsafe_leak()
-        model[].sv_indices = alloc(Layout[Int](count=nSV)).unsafe_leak()
+        model[].SV = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=nSV)).unsafe_leak()
+        model[].sv_coef.value()[unsafe_offset=0] = alloc(Layout[Float64](length=nSV)).unsafe_leak()
+        model[].sv_indices = alloc(Layout[Int](length=nSV)).unsafe_leak()
         var j = 0
         for i in range(prob.l):
             if abs(f.alpha.value()[unsafe_offset=i]) > 0:
@@ -2174,11 +2172,11 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
                 j += 1
 
         if param.probability and (param.svm_type == svm_parameter.EPSILON_SVR or param.svm_type == svm_parameter.NU_SVR):
-            model[].probA = alloc(Layout[Float64](count=1)).unsafe_leak()
+            model[].probA = alloc(Layout[Float64](length=1)).unsafe_leak()
             model[].probA.value()[unsafe_offset=0] = svm_svr_probability(prob,param)
         elif param.probability and param.svm_type == svm_parameter.ONE_CLASS:
             var nr_marks = 10
-            var prob_density_marks = alloc(Layout[Float64](count=nr_marks)).unsafe_leak()
+            var prob_density_marks = alloc(Layout[Float64](length=nr_marks)).unsafe_leak()
 
             if svm_one_class_probability(prob,model[],prob_density_marks) == 0:
                 model[].prob_density_marks = prob_density_marks
@@ -2190,20 +2188,20 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
         # classification
         var l = prob.l
         var nr_class = 0
-        var label = OptionalPointer[Int, MutUntrackedOrigin]()
-        var start = OptionalPointer[Int, MutUntrackedOrigin]()
-        var count = OptionalPointer[Int, MutUntrackedOrigin]()
-        var perm = alloc(Layout[Int](count=l)).unsafe_leak()
+        var label = Optional[Pointer[Int, MutUntrackedOrigin]]()
+        var start = Optional[Pointer[Int, MutUntrackedOrigin]]()
+        var count = Optional[Pointer[Int, MutUntrackedOrigin]]()
+        var perm = alloc(Layout[Int](length=l)).unsafe_leak()
 
         # group training data of the same class
         svm_group_classes(prob,nr_class,label,start,count,perm)
 
-        var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=l)).unsafe_leak()
+        var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=l)).unsafe_leak()
         for i in range(l):
             x[unsafe_offset=i] = prob.x[unsafe_offset=perm[unsafe_offset=i]]
 
         # calculate weighted C
-        var weighted_C = alloc(Layout[Float64](count=nr_class)).unsafe_leak()
+        var weighted_C = alloc(Layout[Float64](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
             weighted_C[unsafe_offset=i] = param.C
         for i in range(param.nr_weight):
@@ -2219,15 +2217,15 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
 
         # train k*(k-1)/2 models
 
-        var nonzero = alloc(Layout[Bool](count=l)).unsafe_leak()
+        var nonzero = alloc(Layout[Bool](length=l)).unsafe_leak()
         unsafe_memset_zero(nonzero, l)
-        var f = alloc(Layout[decision_function](count=nr_class*(nr_class-1)//2)).unsafe_leak()
+        var f = alloc(Layout[decision_function](length=nr_class*(nr_class-1)//2)).unsafe_leak()
 
-        var probA = OptionalPointer[Float64, MutUntrackedOrigin]()
-        var probB = OptionalPointer[Float64, MutUntrackedOrigin]()
+        var probA = Optional[Pointer[Float64, MutUntrackedOrigin]]()
+        var probB = Optional[Pointer[Float64, MutUntrackedOrigin]]()
         if param.probability:
-            probA = alloc(Layout[Float64](count=nr_class*(nr_class-1)//2)).unsafe_leak()
-            probB = alloc(Layout[Float64](count=nr_class*(nr_class-1)//2)).unsafe_leak()
+            probA = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
+            probB = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
 
         var p = 0
         for i in range(nr_class):
@@ -2238,8 +2236,8 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
                 var ci = count.value()[unsafe_offset=i]
                 var cj = count.value()[unsafe_offset=j]
                 sub_prob.l = ci+cj
-                sub_prob.x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=sub_prob.l)).unsafe_leak()
-                sub_prob.y = alloc(Layout[Float64](count=sub_prob.l)).unsafe_leak()
+                sub_prob.x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=sub_prob.l)).unsafe_leak()
+                sub_prob.y = alloc(Layout[Float64](length=sub_prob.l)).unsafe_leak()
 
                 for k in range(ci):
                     sub_prob.x[unsafe_offset=k] = x[unsafe_offset=si+k]
@@ -2267,29 +2265,29 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
 
         model[].nr_class = nr_class
 
-        model[].label = alloc(Layout[Int](count=nr_class)).unsafe_leak()
+        model[].label = alloc(Layout[Int](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
             model[].label.value()[unsafe_offset=i] = label.value()[unsafe_offset=i]
 
-        model[].rho = alloc(Layout[Float64](count=nr_class*(nr_class-1)//2)).unsafe_leak()
+        model[].rho = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
         for i in range(nr_class*(nr_class-1)//2):
             model[].rho.value()[unsafe_offset=i] = f[unsafe_offset=i].rho
 
         if param.probability:
-            model[].probA = alloc(Layout[Float64](count=nr_class*(nr_class-1)//2)).unsafe_leak()
-            model[].probB = alloc(Layout[Float64](count=nr_class*(nr_class-1)//2)).unsafe_leak()
+            model[].probA = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
+            model[].probB = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
             for i in range(nr_class*(nr_class-1)//2):
                 model[].probA.value()[unsafe_offset=i] = probA.value()[unsafe_offset=i]
                 model[].probB.value()[unsafe_offset=i] = probB.value()[unsafe_offset=i]
         else:
-            model[].probA=OptionalPointer[Float64, MutUntrackedOrigin]()
-            model[].probB=OptionalPointer[Float64, MutUntrackedOrigin]()
+            model[].probA=Optional[Pointer[Float64, MutUntrackedOrigin]]()
+            model[].probB=Optional[Pointer[Float64, MutUntrackedOrigin]]()
 
-        model[].prob_density_marks=OptionalPointer[Float64, MutUntrackedOrigin]()	# for one-class SVM probabilistic outputs only
+        model[].prob_density_marks=Optional[Pointer[Float64, MutUntrackedOrigin]]()	# for one-class SVM probabilistic outputs only
 
         var total_sv = 0
-        var nz_count = alloc(Layout[Int](count=nr_class)).unsafe_leak()
-        model[].nSV = alloc(Layout[Int](count=nr_class)).unsafe_leak()
+        var nz_count = alloc(Layout[Int](length=nr_class)).unsafe_leak()
+        model[].nSV = alloc(Layout[Int](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
             var nSV = 0
             for j in range(count.value()[unsafe_offset=i]):
@@ -2301,8 +2299,8 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
             nz_count[unsafe_offset=i] = nSV
 
         model[].l = total_sv
-        model[].SV = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=total_sv)).unsafe_leak()
-        model[].sv_indices = alloc(Layout[Int](count=total_sv)).unsafe_leak()
+        model[].SV = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=total_sv)).unsafe_leak()
+        model[].sv_indices = alloc(Layout[Int](length=total_sv)).unsafe_leak()
         p = 0
         for i in range(l):
             if nonzero[unsafe_offset=i]:
@@ -2310,14 +2308,14 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
                 model[].sv_indices.value()[unsafe_offset=p] = perm[unsafe_offset=i] + 1
                 p += 1
 
-        var nz_start = alloc(Layout[Int](count=nr_class)).unsafe_leak()
+        var nz_start = alloc(Layout[Int](length=nr_class)).unsafe_leak()
         nz_start[unsafe_offset=0] = 0
         for i in range(1, nr_class):
             nz_start[unsafe_offset=i] = nz_start[unsafe_offset=i-1]+nz_count[unsafe_offset=i-1]
 
-        model[].sv_coef = alloc(Layout[OptionalPointer[Float64, MutUntrackedOrigin]](count=nr_class-1)).unsafe_leak()
+        model[].sv_coef = alloc(Layout[Optional[Pointer[Float64, MutUntrackedOrigin]]](length=nr_class-1)).unsafe_leak()
         for i in range(nr_class-1):
-            model[].sv_coef.value()[unsafe_offset=i] = alloc(Layout[Float64](count=total_sv)).unsafe_leak()
+            model[].sv_coef.value()[unsafe_offset=i] = alloc(Layout[Float64](length=total_sv)).unsafe_leak()
 
         p = 0
         for i in range(nr_class):
@@ -2363,10 +2361,10 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> OptionalPointer[svm_mo
     return model
 
 # Stratified cross validation
-def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: Int, target: OptionalPointer[Float64, MutUntrackedOrigin]):
-    var fold_start = alloc(Layout[Int](count=nr_fold+1)).unsafe_leak()
+def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: Int, target: Optional[Pointer[Float64, MutUntrackedOrigin]]):
+    var fold_start = alloc(Layout[Int](length=nr_fold+1)).unsafe_leak()
     var l = prob.l
-    var perm = alloc(Layout[Int](count=l)).unsafe_leak()
+    var perm = alloc(Layout[Int](length=l)).unsafe_leak()
     var nr_class = 0
     if nr_fold > l:
         print("WARNING: # folds ("+ String(nr_fold) +") > # data ("+ String(l) +"). Will use # folds = # data instead (i.e., leave-one-out cross validation)\n")
@@ -2375,14 +2373,14 @@ def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: I
     # stratified cv may not give leave-one-out rate
     # Each class to l folds -> some folds may have zero elements
     if (param.svm_type == svm_parameter.C_SVC or param.svm_type == svm_parameter.NU_SVC) and nr_fold < l:
-        var start = OptionalPointer[Int, MutUntrackedOrigin]()
-        var label = OptionalPointer[Int, MutUntrackedOrigin]()
-        var count = OptionalPointer[Int, MutUntrackedOrigin]()
+        var start = Optional[Pointer[Int, MutUntrackedOrigin]]()
+        var label = Optional[Pointer[Int, MutUntrackedOrigin]]()
+        var count = Optional[Pointer[Int, MutUntrackedOrigin]]()
         svm_group_classes(prob,nr_class,label,start,count,perm)
 
         # random shuffle and then data grouped by fold using the array perm
-        var fold_count = alloc(Layout[Int](count=nr_fold)).unsafe_leak()
-        var index = alloc(Layout[Int](count=l)).unsafe_leak()
+        var fold_count = alloc(Layout[Int](length=nr_fold)).unsafe_leak()
+        var index = alloc(Layout[Int](length=l)).unsafe_leak()
         unsafe_memcpy(dest=index, src=perm, count=l)
         for c in range(nr_class):
             for i in range(count.value()[unsafe_offset=c] - 1, 0, -1):
@@ -2417,7 +2415,7 @@ def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: I
         try:
             perm = fill_indices(l)
         except:
-            perm = alloc(Layout[Int](count=l)).unsafe_leak()
+            perm = alloc(Layout[Int](length=l)).unsafe_leak()
             for i in range(l):
                 perm[unsafe_offset=i]=i
         for i in range(l - 1, 0, -1):
@@ -2434,8 +2432,8 @@ def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: I
         var subprob = svm_problem()
 
         subprob.l = l-(end-begin)
-        subprob.x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](count=subprob.l)).unsafe_leak()
-        subprob.y = alloc(Layout[Float64](count=subprob.l)).unsafe_leak()
+        subprob.x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=subprob.l)).unsafe_leak()
+        subprob.y = alloc(Layout[Float64](length=subprob.l)).unsafe_leak()
 
         for j in range(begin):
             subprob.x[unsafe_offset=k] = prob.x[unsafe_offset=perm[unsafe_offset=j]]
@@ -2449,7 +2447,7 @@ def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: I
 
         var submodel = svm_train(subprob,param)
         if param.probability and (param.svm_type == svm_parameter.C_SVC or param.svm_type == svm_parameter.NU_SVC):
-            var prob_estimates = alloc(Layout[Float64](count=svm_get_nr_class(submodel.value()[]))).unsafe_leak()
+            var prob_estimates = alloc(Layout[Float64](length=svm_get_nr_class(submodel.value()[]))).unsafe_leak()
             for j in range(begin, end):
                 target.value()[unsafe_offset=perm[unsafe_offset=j]] = svm_predict_probability(submodel.value()[],prob.x[unsafe_offset=perm[unsafe_offset=j]],prob_estimates)
             prob_estimates.unsafe_free()
@@ -2471,12 +2469,12 @@ def svm_get_svm_type(model: svm_model) -> Int:
 def svm_get_nr_class(model: svm_model) -> Int:
     return model.nr_class
 
-def svm_get_labels(model: svm_model, label: OptionalPointer[Int, MutUntrackedOrigin]):
+def svm_get_labels(model: svm_model, label: Optional[Pointer[Int, MutUntrackedOrigin]]):
     if model.label:
         for i in range(model.nr_class):
             label.value()[unsafe_offset=i] = model.label.value()[unsafe_offset=i]
 
-def svm_get_sv_indices(model: svm_model, indices: OptionalPointer[Int, MutUntrackedOrigin]):
+def svm_get_sv_indices(model: svm_model, indices: Optional[Pointer[Int, MutUntrackedOrigin]]):
     if model.sv_indices:
         unsafe_memcpy(dest=indices.value(), src=model.sv_indices.value(), count=model.l)
 
@@ -2496,11 +2494,11 @@ def svm_predict_values(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin
         var sv_coef = model.sv_coef.value()[unsafe_offset=0]
         var sum = 0.0
 
-        var values = alloc(Layout[Float64](count=model.l)).unsafe_leak()
-        @__parameter
-        def p(i: Int):
+        var values = alloc(Layout[Float64](length=model.l)).unsafe_leak()
+
+        def p(i: Int) {imm}:
             values[unsafe_offset=i] = sv_coef.value()[unsafe_offset=i] * k_function(x,model.SV.value()[unsafe_offset=i],model.param)
-        parallelize[p](model.l)
+        parallelize(p, model.l)
         try:
             sum = reduction.sum(Span(unsafe_ptr=values, length=model.l))
         except e:
@@ -2519,19 +2517,18 @@ def svm_predict_values(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin
         var nr_class = model.nr_class
         var l = model.l
 
-        var kvalue = alloc(Layout[Float64](count=l)).unsafe_leak()
+        var kvalue = alloc(Layout[Float64](length=l)).unsafe_leak()
 
-        @__parameter
-        def pv(i: Int):
+        def pv(i: Int) {imm}:
             kvalue[unsafe_offset=i] = k_function(x,model.SV.value()[unsafe_offset=i],model.param)
-        parallelize[pv](l)
+        parallelize(pv, l)
 
-        var start = alloc(Layout[Int](count=nr_class)).unsafe_leak()
+        var start = alloc(Layout[Int](length=nr_class)).unsafe_leak()
         start[unsafe_offset=0] = 0
         for i in range(1, nr_class):
             start[unsafe_offset=i] = start[unsafe_offset=i-1]+model.nSV.value()[unsafe_offset=i-1]
 
-        var vote = alloc(Layout[Int](count=nr_class)).unsafe_leak()
+        var vote = alloc(Layout[Int](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
             vote[unsafe_offset=i] = 0
 
@@ -2573,9 +2570,9 @@ def svm_predict(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin]) -> F
     var nr_class = model.nr_class
     var dec_values: Pointer[Float64, MutUntrackedOrigin]
     if model.param.svm_type == svm_parameter.ONE_CLASS or model.param.svm_type == svm_parameter.EPSILON_SVR or model.param.svm_type == svm_parameter.NU_SVR:
-        dec_values = alloc(Layout[Float64](count=1)).unsafe_leak()
+        dec_values = alloc(Layout[Float64](length=1)).unsafe_leak()
     else:
-        dec_values = alloc(Layout[Float64](count=nr_class*(nr_class-1)//2)).unsafe_leak()
+        dec_values = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
     var pred_result = svm_predict_values(model, x, dec_values)
     dec_values.unsafe_free()
     return pred_result
@@ -2583,13 +2580,13 @@ def svm_predict(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin]) -> F
 def svm_predict_probability(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin], prob_estimates: Pointer[Float64, MutUntrackedOrigin]) -> Float64:
     if (model.param.svm_type == svm_parameter.C_SVC or model.param.svm_type == svm_parameter.NU_SVC) and model.probA and model.probB:
         var nr_class = model.nr_class
-        var dec_values = alloc(Layout[Float64](count=nr_class*(nr_class-1)//2)).unsafe_leak()
+        var dec_values = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
         _ = svm_predict_values(model, x, dec_values)
 
         var min_prob=1e-7
-        var pairwise_prob=alloc(Layout[Pointer[Float64, MutUntrackedOrigin]](count=nr_class)).unsafe_leak()
+        var pairwise_prob=alloc(Layout[Pointer[Float64, MutUntrackedOrigin]](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
-            pairwise_prob[unsafe_offset=i]=alloc(Layout[Float64](count=nr_class)).unsafe_leak()
+            pairwise_prob[unsafe_offset=i]=alloc(Layout[Float64](length=nr_class)).unsafe_leak()
         var k=0
         for i in range(nr_class):
             for j in range(i+1, nr_class):
@@ -2669,11 +2666,11 @@ def svm_free_model_content(mut model_ptr: svm_model):
     model_ptr.nSV.value().unsafe_free()
     model_ptr.nSV = None
 
-def svm_free_and_destroy_model(mut model_ptr_ptr: OptionalPointer[svm_model, MutUntrackedOrigin]):
+def svm_free_and_destroy_model(mut model_ptr_ptr: Optional[Pointer[svm_model, MutUntrackedOrigin]]):
     if model_ptr_ptr:
         svm_free_model_content(model_ptr_ptr.value()[])
         model_ptr_ptr.value().unsafe_free()
-        model_ptr_ptr = OptionalPointer[svm_model, MutUntrackedOrigin]()
+        model_ptr_ptr = Optional[Pointer[svm_model, MutUntrackedOrigin]]()
 
 def svm_destroy_param(param: svm_parameter):
     if param.weight_label:
@@ -2733,8 +2730,8 @@ def svm_check_parameter(prob: svm_problem, param: svm_parameter) -> String:
         var l = prob.l
         var max_nr_class = 16
         var nr_class = 0
-        var label = alloc(Layout[Int](count=max_nr_class)).unsafe_leak()
-        var count = alloc(Layout[Int](count=max_nr_class)).unsafe_leak()
+        var label = alloc(Layout[Int](length=max_nr_class)).unsafe_leak()
+        var count = alloc(Layout[Int](length=max_nr_class)).unsafe_leak()
 
         for i in range(l):
             var this_label = Int(prob.y[unsafe_offset=i])
@@ -2746,11 +2743,11 @@ def svm_check_parameter(prob: svm_problem, param: svm_parameter) -> String:
                 j += 1
             if j == nr_class:
                 if nr_class == max_nr_class:
-                    var new = alloc(Layout[Int](count=max_nr_class*2)).unsafe_leak()
+                    var new = alloc(Layout[Int](length=max_nr_class*2)).unsafe_leak()
                     unsafe_memcpy(dest=new, src=label, count=max_nr_class)
                     label.unsafe_free()
                     label = new
-                    new = alloc(Layout[Int](count=max_nr_class*2)).unsafe_leak()
+                    new = alloc(Layout[Int](length=max_nr_class*2)).unsafe_leak()
                     unsafe_memcpy(dest=new, src=count, count=max_nr_class)
                     count.unsafe_free()
                     count = new

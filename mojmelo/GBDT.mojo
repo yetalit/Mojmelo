@@ -75,18 +75,18 @@ struct GBDT(CV, Copyable):
 		if self.criterion == 'softmax':
 			self.num_class = len(y.unique())
 			self.score_start = 0.0
-			self.trees = alloc(Layout[BDecisionTree](count=self.n_trees * self.num_class)).unsafe_leak()
+			self.trees = alloc(Layout[BDecisionTree](length=self.n_trees * self.num_class)).unsafe_leak()
 			score = Matrix.zeros(X.height, self.num_class)
 		else:
 			self.num_class = 1
-			self.trees = alloc(Layout[BDecisionTree](count=self.n_trees)).unsafe_leak()
+			self.trees = alloc(Layout[BDecisionTree](length=self.n_trees)).unsafe_leak()
 			self.score_start = y.mean()
 			score = Matrix.full(X.height, 1, self.score_start)
 
 		for i in range(self.n_trees):
 			var t_i = i
-			@__parameter
-			def p(k: Int):
+
+			def p(k: Int) {self, y, mut score, X_F, t_i, X}:
 				try:
 					var g = self.loss_g(y, score)
 					var h = self.loss_h(score)
@@ -97,7 +97,7 @@ struct GBDT(CV, Copyable):
 					score['', k] += self.learning_rate * self.trees[unsafe_offset=t_i * self.num_class + k].predict(X)
 				except e:
 					print('Error:', e)
-			parallelize[p](self.num_class)
+			parallelize(p, self.num_class)
 
 	def predict(self, X: Matrix) raises -> Matrix:
 		"""Predict class or regression value for X.
@@ -106,21 +106,21 @@ struct GBDT(CV, Copyable):
             The predicted values.
         """
 		var scores = Matrix(X.height, self.num_class)
-		@__parameter
-		def per_class(k: Int):
+
+		def per_class(k: Int) {mut scores, self, X}:
 			var score = Matrix(X.height, self.n_trees)
-			@__parameter
-			def per_tree(i: Int):
+
+			def per_tree(i: Int) {mut score, self, k, X}:
 				try:
 					score['', i] = self.learning_rate * self.trees[unsafe_offset=i * self.num_class + k].predict(X)
 				except e:
 					print('Error:', e)
-			parallelize[per_tree](self.n_trees)
+			parallelize(per_tree, self.n_trees)
 			try:
 				scores['', k] = score.sum(axis=1) + self.score_start
 			except e:
 				print('Error:', e)
-		parallelize[per_class](self.num_class)
+		parallelize(per_class, self.num_class)
 		if self.criterion == 'mse':
 			return scores^
 		if self.criterion == 'softmax':
@@ -177,7 +177,7 @@ struct GBDT(CV, Copyable):
 			model.score_start = f.read_bytes(4).unsafe_ptr().unsafe_bitcast[Float32]()[]
 			model.n_trees = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
 			model.num_class = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
-			model.trees = alloc(Layout[BDecisionTree](count=model.n_trees * model.num_class)).unsafe_leak()
+			model.trees = alloc(Layout[BDecisionTree](length=model.n_trees * model.num_class)).unsafe_leak()
 			for t_i in range(model.n_trees * model.num_class):
 				var tree = BDecisionTree()
 				var node_size = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
@@ -189,7 +189,7 @@ struct GBDT(CV, Copyable):
 					var left = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
 					var right = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
 					var value = f.read_bytes(4).unsafe_ptr().unsafe_bitcast[Float32]()[]
-					var node = alloc(Layout[Node](count=1)).unsafe_leak()
+					var node = alloc(Layout[Node](length=1)).unsafe_leak()
 					node.unsafe_write(Node(feature=feature, threshold=threshold, value=value))
 					node_list.append(node)
 					children_index_list.append((left, right))
