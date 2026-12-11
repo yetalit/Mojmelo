@@ -1,6 +1,6 @@
 # Based on hdbscan (https://github.com/scikit-learn-contrib/hdbscan) _hdbscan_tree.pyx by Leland McInnes.
 
-from std.memory import unsafe_memset_zero, Layout
+from std.memory import unsafe_memset_zero, alloc, Layout
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.utils.utils import fill_indices_list
 from std import math
@@ -317,21 +317,21 @@ struct TreeUnionFind:
         var x_root = self.find(x)
         var y_root = self.find(y)
 
-        if self._data[unsafe_offset=x_root * self.width + 1] < self._data[unsafe_offset=y_root * self.width + 1]:
-            self._data[unsafe_offset=x_root * self.width] = y_root
-        elif self._data[unsafe_offset=x_root * self.width + 1] > self._data[unsafe_offset=y_root * self.width + 1]:
-            self._data[unsafe_offset=y_root * self.width] = x_root
+        if self._data.unsafe_offset(x_root * self.width + 1)[] < self._data.unsafe_offset(y_root * self.width + 1)[]:
+            self._data.unsafe_offset(x_root * self.width)[] = y_root
+        elif self._data.unsafe_offset(x_root * self.width + 1)[] > self._data.unsafe_offset(y_root * self.width + 1)[]:
+            self._data.unsafe_offset(y_root * self.width)[] = x_root
         else:
-            self._data[unsafe_offset=y_root * self.width] = x_root
-            self._data[unsafe_offset=x_root * self.width + 1] += 1
+            self._data.unsafe_offset(y_root * self.width)[] = x_root
+            self._data.unsafe_offset(x_root * self.width + 1)[] += 1
 
         return
 
     def find(mut self, x: Int) -> Int:
-        if self._data[unsafe_offset=x * self.width] != x:
-            self._data[unsafe_offset=x * self.width] = self.find(self._data[unsafe_offset=x * self.width])
+        if self._data.unsafe_offset(x * self.width)[] != x:
+            self._data.unsafe_offset(x * self.width)[] = self.find(self._data.unsafe_offset(x * self.width)[])
             self.is_component[x] = False
-        return self._data[unsafe_offset=x * self.width]
+        return self._data.unsafe_offset(x * self.width)[]
 
     def components(self) -> List[Int]:
         var args = List[Int]()

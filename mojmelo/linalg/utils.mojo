@@ -1,7 +1,7 @@
 from mojmelo.linalg.Matrix import Matrix
 from std.sys import simd_width_of
 from std import math
-from std.memory import Layout
+from std.memory import alloc, Layout
 from std.algorithm import vectorize
 from mojmelo.utils.algorithm import parallelize
 

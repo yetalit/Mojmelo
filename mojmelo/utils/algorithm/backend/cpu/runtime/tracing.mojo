@@ -252,7 +252,7 @@ def is_profiling_disabled[type: TraceCategory, level: TraceLevel]() -> Bool:
 
 @inline(.always)
 def _is_op_logging_enabled[level: TraceLevel]() -> Bool:
-    comptime if logger.DEFAULT_LEVEL == logger.Level.notset:
+    comptime if logger.default_level == logger.Level.notset:
         return False
 
     return level <= TraceLevel.OP

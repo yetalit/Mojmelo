@@ -2,7 +2,7 @@
 
 from mojmelo.linalg.Matrix import Matrix
 from std import math
-from std.memory import Layout
+from std.memory import alloc, Layout
 from std.collections import BinaryHeap
 from mojmelo.utils.utils import fill_indices_list
 
@@ -140,7 +140,7 @@ struct KDTreeNode[EUC: Bool](Copyable):
             var nfarther: Optional[Pointer[KDTreeNode[Self.EUC], MutUntrackedOrigin]]
 
             var extra: Float32
-            var qval = sr.qv[unsafe_offset=self.cut_dim]
+            var qval = sr.qv.unsafe_offset(self.cut_dim)[]
             # value of the wall boundary on the cut dimension. 
             if qval < self.cut_val:
                 ncloser = self.left
@@ -166,9 +166,9 @@ struct KDTreeNode[EUC: Bool](Copyable):
         var dis2: Float32 = 0.0
         for i in range(sr.dim):
             comptime if Self.EUC:
-                dis2 += Squared(dis_from_bnd(sr.qv[unsafe_offset=i],self.box[i].lower,self.box[i].upper))
+                dis2 += Squared(dis_from_bnd(sr.qv.unsafe_offset(i)[],self.box[i].lower,self.box[i].upper))
             else:
-                dis2 += self.metric(dis_from_bnd(sr.qv[unsafe_offset=i],self.box[i].lower,self.box[i].upper))
+                dis2 += self.metric(dis_from_bnd(sr.qv.unsafe_offset(i)[],self.box[i].lower,self.box[i].upper))
             if dis2 > sr.ballsize:
                 return False
         return True
@@ -193,9 +193,9 @@ struct KDTreeNode[EUC: Bool](Copyable):
                 dis = 0.0
                 for k in range(dim):
                     comptime if Self.EUC:
-                        dis += Squared(data[].load[1](i, k) - sr.qv[unsafe_offset=k])
+                        dis += Squared(data[].load[1](i, k) - sr.qv.unsafe_offset(k)[])
                     else:
-                        dis += self.metric(data[].load[1](i, k) - sr.qv[unsafe_offset=k])
+                        dis += self.metric(data[].load[1](i, k) - sr.qv.unsafe_offset(k)[])
                     if dis > ballsize:
                         early_exit=True
                         break
@@ -210,9 +210,9 @@ struct KDTreeNode[EUC: Bool](Copyable):
                 dis = 0.0
                 for k in range(dim):
                     comptime if Self.EUC:
-                        dis += Squared(data[].load[1](indexofi, k) - sr.qv[unsafe_offset=k])
+                        dis += Squared(data[].load[1](indexofi, k) - sr.qv.unsafe_offset(k)[])
                     else:
-                        dis += self.metric(data[].load[1](indexofi, k) - sr.qv[unsafe_offset=k])
+                        dis += self.metric(data[].load[1](indexofi, k) - sr.qv.unsafe_offset(k)[])
                     if dis > ballsize:
                         early_exit= True 
                         break
@@ -256,7 +256,7 @@ struct KDTreeNode[EUC: Bool](Copyable):
                 early_exit = False
                 dis = 0.0
                 for k in range(dim):
-                    dis += self.metric(data[].load[1](i, k) - sr.qv[unsafe_offset=k])
+                    dis += self.metric(data[].load[1](i, k) - sr.qv.unsafe_offset(k)[])
                     if dis > ballsize:
                         early_exit=True
                         break
@@ -275,7 +275,7 @@ struct KDTreeNode[EUC: Bool](Copyable):
                 early_exit = False
                 dis = 0.0
                 for k in range(dim):
-                    dis += self.metric(data[].load[1](indexofi, k) - sr.qv[unsafe_offset=k])
+                    dis += self.metric(data[].load[1](indexofi, k) - sr.qv.unsafe_offset(k)[])
                     if dis > ballsize:
                         early_exit= True
                         break

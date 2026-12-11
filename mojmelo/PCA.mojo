@@ -44,14 +44,14 @@ struct PCA(Copyable):
             var offset = col * n_rows
 
             def mean[simd_width: Int](row: Int) {imm}:
-                self.mean.data[unsafe_offset=col] += (X_F.data.unsafe_load[simd_width](offset + row) / Float32(n_rows)).reduce_add() 
+                self.mean.data.unsafe_offset(col)[] += (X_F.data.unsafe_load[simd_width](offset + row) / Float32(n_rows)).reduce_add() 
             vectorize[X.simd_width](n_rows, mean)
 
             def center[simd_width: Int](row: Int) {imm}:
                 var idx = offset + row
                 X_F.data.unsafe_store[simd_width](
                     idx,
-                    X_F.data.unsafe_load[simd_width](idx) - self.mean.data[unsafe_offset=col]
+                    X_F.data.unsafe_load[simd_width](idx) - self.mean.data.unsafe_offset(col)[]
                 )
             vectorize[X.simd_width](n_rows, center)
 

@@ -1,4 +1,4 @@
-from std.memory import unsafe_memcpy, Layout
+from std.memory import unsafe_memcpy, alloc, Layout
 from std import math
 from mojmelo.linalg.Matrix import Matrix
 from std.python import Python, PythonObject
@@ -77,20 +77,20 @@ def sign(z: Matrix) -> Matrix:
     var mat = Matrix(z.height, z.width, order= z.order)
     if mat.size < 147456:
         for i in range(mat.size):
-            if z.data[unsafe_offset=i] > 0.0:
-                mat.data[unsafe_offset=i] = 1.0
-            elif z.data[unsafe_offset=i] < 0.0:
-                mat.data[unsafe_offset=i] = -1.0
+            if z.data.unsafe_offset(i)[] > 0.0:
+                mat.data.unsafe_offset(i)[] = 1.0
+            elif z.data.unsafe_offset(i)[] < 0.0:
+                mat.data.unsafe_offset(i)[] = -1.0
             else:
-                mat.data[unsafe_offset=i] = 0.0
+                mat.data.unsafe_offset(i)[] = 0.0
     else:
         def p(i: Int) {imm}:
-            if z.data[unsafe_offset=i] > 0.0:
-                mat.data[unsafe_offset=i] = 1.0
-            elif z.data[unsafe_offset=i] < 0.0:
-                mat.data[unsafe_offset=i] = -1.0
+            if z.data.unsafe_offset(i)[] > 0.0:
+                mat.data.unsafe_offset(i)[] = 1.0
+            elif z.data.unsafe_offset(i)[] < 0.0:
+                mat.data.unsafe_offset(i)[] = -1.0
             else:
-                mat.data[unsafe_offset=i] = 0.0
+                mat.data.unsafe_offset(i)[] = 0.0
         parallelize(p, mat.size)
     return mat^
 

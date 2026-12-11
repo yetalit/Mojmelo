@@ -94,7 +94,7 @@ struct KMeans(Copyable):
         for idx in range(X.height):
             var label = self.labels[idx]
             self.inertia += dist_from_centroids[idx, label]
-            cluster_sizes.data[unsafe_offset=label] += 1.0
+            cluster_sizes.data.unsafe_offset(label)[] += 1.0
             # write directly into centroid row pointer
             var c_ptr = centroids.data.unsafe_offset(label * X.width)
             var x_ptr = X.data.unsafe_offset(idx * X.width)
@@ -138,7 +138,7 @@ struct KMeans(Copyable):
                         vectorize[Matrix.simd_width](X.width, sq)
                         dist_from_centroids.store[1](row, i, acc)
                     parallelize(p, X.height)
-                inertia_values.data[unsafe_offset=idc] = dist_from_centroids.min(axis=1).sum()
+                inertia_values.data.unsafe_offset(idc)[] = dist_from_centroids.min(axis=1).sum()
         else:
             # Initialize centroids using KMeans++
             self._kmeans_plus_plus(X, candidate_centroids, inertia_values)
@@ -220,17 +220,17 @@ struct KMeans(Copyable):
                         var d = x_ptr.unsafe_load[width=simd_width](col) - c_ptr.unsafe_load[width=simd_width](col)
                         acc += (d * d).reduce_add()
                     vectorize[Matrix.simd_width](X.width, sq)
-                    dists.data[unsafe_offset=row] = acc
+                    dists.data.unsafe_offset(row)[] = acc
                 parallelize(p, X.height)
 
                 for row in range(X.height):
-                    if dists.data[unsafe_offset=row] < min_distances.data[unsafe_offset=row]:
-                        min_distances.data[unsafe_offset=row] = dists.data[unsafe_offset=row]
+                    if dists.data.unsafe_offset(row)[] < min_distances.data.unsafe_offset(row)[]:
+                        min_distances.data.unsafe_offset(row)[] = dists.data.unsafe_offset(row)[]
                 var total = min_distances.sum()
                 var rand_prob = random.random_float64().cast[DType.float32]() * total
                 var cumsum: Float32 = 0.0
                 for idp in range(X.height):
-                    cumsum += min_distances.data[unsafe_offset=idp]
+                    cumsum += min_distances.data.unsafe_offset(idp)[]
                     if cumsum >= rand_prob:
                         candidate_centroids[idc][i] = X[idp]
                         break
@@ -246,12 +246,12 @@ struct KMeans(Copyable):
                     var d = x_ptr.unsafe_load[width=simd_width](col) - c_ptr_last.unsafe_load[width=simd_width](col)
                     acc += (d * d).reduce_add()
                 vectorize[X.simd_width](X.width, sq_last)
-                dists_last.data[unsafe_offset=row] = acc
+                dists_last.data.unsafe_offset(row)[] = acc
             parallelize(p_last, X.height)
             for row in range(X.height):
-                if dists_last.data[unsafe_offset=row] < min_distances.data[unsafe_offset=row]:
-                    min_distances.data[unsafe_offset=row] = dists_last.data[unsafe_offset=row]
-            inertia_values.data[unsafe_offset=idc] = min_distances.sum()
+                if dists_last.data.unsafe_offset(row)[] < min_distances.data.unsafe_offset(row)[]:
+                    min_distances.data.unsafe_offset(row)[] = dists_last.data.unsafe_offset(row)[]
+            inertia_values.data.unsafe_offset(idc)[] = min_distances.sum()
 
     @inline(.always)
     def _create_labels(self, mut dist_from_centroids: Matrix, X: Matrix, X_norms: Matrix) raises -> List[Int]:
@@ -272,8 +272,8 @@ struct KMeans(Copyable):
 
                 var dot = dot_unrolled[DType.float32, X.simd_width](x_ptr, c_ptr, X.width)
 
-                var dist = X_norms.data[unsafe_offset=i] - 2.0 * dot + C_norms.data[unsafe_offset=k]
-                d_ptr[unsafe_offset=k] = dist
+                var dist = X_norms.data.unsafe_offset(i)[] - 2.0 * dot + C_norms.data.unsafe_offset(k)[]
+                d_ptr.unsafe_offset(k)[] = dist
 
                 if dist < best_dist:
                     best_dist = dist

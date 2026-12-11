@@ -1,4 +1,4 @@
-from std.memory import Layout, unsafe_memcpy, unsafe_memset_zero
+from std.memory import alloc, Layout, unsafe_memcpy, unsafe_memset_zero
 from std.math import sqrt
 from std.sys import CompilationTarget, simd_width_of
 from std.algorithm import vectorize
@@ -53,11 +53,11 @@ struct Vec(Sized):
 
     @inline(.always)
     def __getitem__(self, i: Int) -> RealScalar:
-        return self.data[unsafe_offset=i * self.stride]
+        return self.data.unsafe_offset(i * self.stride)[]
 
     @inline(.always)
     def __setitem__(mut self, i: Int, v: RealScalar):
-        self.data[unsafe_offset=i * self.stride] = v
+        self.data.unsafe_offset(i * self.stride)[] = v
 
     @inline(.always)
     def segment(self, start: Int, length: Int) -> Vec:
@@ -77,14 +77,14 @@ struct Vec(Sized):
             unsafe_memcpy(dest=self.data, src=other.data, count=self.n)
         else:
             for i in range(self.n):
-                self.data[unsafe_offset=i * self.stride] = other.data[unsafe_offset=i * other.stride]
+                self.data.unsafe_offset(i * self.stride)[] = other.data.unsafe_offset(i * other.stride)[]
 
     def setZero(self):
         if self.stride == 1:
             unsafe_memset_zero(self.data, self.n)
         else:
             for i in range(self.n):
-                self.data[unsafe_offset=i * self.stride] = RealScalar(0)
+                self.data.unsafe_offset(i * self.stride)[] = RealScalar(0)
 
     @inline(.always)
     def cwiseAbsMax(self) -> RealScalar:
@@ -177,11 +177,11 @@ struct IVec(Sized):
 
     @inline(.always)
     def __getitem__(self, i: Int) -> Int:
-        return self.data[unsafe_offset=i]
+        return self.data.unsafe_offset(i)[]
 
     @inline(.always)
     def __setitem__(mut self, i: Int, v: Int):
-        self.data[unsafe_offset=i] = v
+        self.data.unsafe_offset(i)[] = v
 
     @inline(.always)
     def segment(self, start: Int, length: Int) -> IVec:
@@ -260,11 +260,11 @@ struct Mat(Copyable):
 
     @inline(.always)
     def __getitem__(self, i: Int, j: Int) -> RealScalar:
-        return self.data[unsafe_offset=i * self.row_stride + j * self.col_stride]
+        return self.data.unsafe_offset(i * self.row_stride + j * self.col_stride)[]
 
     @inline(.always)
     def __setitem__(mut self, i: Int, j: Int, v: RealScalar):
-        self.data[unsafe_offset=i * self.row_stride + j * self.col_stride] = v
+        self.data.unsafe_offset(i * self.row_stride + j * self.col_stride)[] = v
 
     @inline(.always)
     def block(self, i: Int, j: Int, rows: Int, cols: Int) -> Mat:

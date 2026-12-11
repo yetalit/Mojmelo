@@ -74,7 +74,7 @@ def normalize(data: Matrix, norm: String = 'l2') raises -> Tuple[Matrix, Matrix]
         else:
             def compute_norm(i: Int) {norms, mut row_failed, data}:
                 try:
-                    norms.data[unsafe_offset=i] = data[i].norm()
+                    norms.data.unsafe_offset(i)[] = data[i].norm()
                 except e:
                     row_failed[i] = True
             if norms.height < 768:
@@ -89,8 +89,8 @@ def normalize(data: Matrix, norm: String = 'l2') raises -> Tuple[Matrix, Matrix]
 
     def scale_row(i: Int) {norms, mut z, data, mut row_failed}:
         try:
-            if norms.data[unsafe_offset=i] != 0.0:
-                z[i] = data[i] / norms.data[unsafe_offset=i]
+            if norms.data.unsafe_offset(i)[] != 0.0:
+                z[i] = data[i] / norms.data.unsafe_offset(i)[]
             else:
                 # A zero norm means the whole row is zero.
                 z[i] = data[i]
@@ -306,7 +306,7 @@ struct LabelEncoder:
                 self.str_to_index[str_] = latest_index
                 self.index_to_str[latest_index] = str_
                 latest_index += 1
-            y_encoded.data[unsafe_offset=i] = Float32(self.str_to_index[str_])
+            y_encoded.data.unsafe_offset(i)[] = Float32(self.str_to_index[str_])
         return y_encoded^
 
     def transform(self, y: PythonObject) raises -> Matrix:
@@ -326,7 +326,7 @@ struct LabelEncoder:
             var str_ = String(y[i])
             if not (str_ in self.str_to_index):
                 raise Error("LabelEncoder.transform: unseen label '" + str_ + "'!")
-            y_encoded.data[unsafe_offset=i] = Float32(self.str_to_index[str_])
+            y_encoded.data.unsafe_offset(i)[] = Float32(self.str_to_index[str_])
         return y_encoded^
 
     def inverse_transform(self, y: Matrix) raises -> PythonObject:
@@ -343,7 +343,7 @@ struct LabelEncoder:
         var np = Python.import_module("numpy")
         var np_arr = np.empty(y.size, dtype='object')
         for i in range(y.size):
-            var v = y.data[unsafe_offset=i]
+            var v = y.data.unsafe_offset(i)[]
             if v != v or v < 0.0:
                 raise Error('LabelEncoder.inverse_transform: invalid encoded label at position ' + String(i))
             var idx = Int(v + 0.5)

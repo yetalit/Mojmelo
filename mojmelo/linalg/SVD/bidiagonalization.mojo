@@ -63,7 +63,7 @@ def _householder_left_update_col(
         # Strided essential (V-side reflector via apply_v_on_left): plain
         # scalar loop rather than a SIMD path.
         for i in range(ess_len):
-            s += ess_data[unsafe_offset=i * ess_stride] * tail_ptr[unsafe_offset=i]
+            s += ess_data.unsafe_offset(i * ess_stride)[] * tail_ptr.unsafe_offset(i)[]
 
     s = s * tau
     col_ptr[] = col_ptr[] - s
@@ -72,8 +72,8 @@ def _householder_left_update_col(
         _axpy[RealScalar.DTYPE, SIMD_WIDTH](tail_ptr, ess_data, ess_len, s)
     else:
         for i in range(ess_len):
-            var upd = tail_ptr[unsafe_offset=i] - s * ess_data[unsafe_offset=i * ess_stride]
-            tail_ptr[unsafe_offset=i] = upd
+            var upd = tail_ptr.unsafe_offset(i)[] - s * ess_data.unsafe_offset(i * ess_stride)[]
+            tail_ptr.unsafe_offset(i)[] = upd
 
 @inline(.always)
 def apply_householder_left(mut M: Mat, essential: Vec, tau: RealScalar):
@@ -109,12 +109,12 @@ def _householder_right_update_row(
     # row_ptr0 -> M[i, 0]; M[i, j] lives at row_ptr0 + j*col_stride
     var s = row_ptr0[]
     for j in range(ess_len):
-        s += ess_data[unsafe_offset=j * ess_stride] * row_ptr0[unsafe_offset=(j + 1) * col_stride]
+        s += ess_data.unsafe_offset(j * ess_stride)[] * row_ptr0.unsafe_offset((j + 1) * col_stride)[]
     s = s * tau
     row_ptr0[] = row_ptr0[] - s
     for j in range(ess_len):
         var off = (j + 1) * col_stride
-        row_ptr0[unsafe_offset=off] = row_ptr0[unsafe_offset=off] - s * ess_data[unsafe_offset=j * ess_stride]
+        row_ptr0.unsafe_offset(off)[] = row_ptr0.unsafe_offset(off)[] - s * ess_data.unsafe_offset(j * ess_stride)[]
 
 @inline(.always)
 def apply_householder_right(mut M: Mat, essential: Vec, tau: RealScalar):
@@ -234,10 +234,10 @@ def matvec(A: Mat, x: Vec) -> Vec:
                 yc.unsafe_store[SIMD_WIDTH](i, acc)
                 i += SIMD_WIDTH
             while i < rlen:
-                yc[unsafe_offset=i] = (
-                    yc[unsafe_offset=i]
-                    + p0[unsafe_offset=i] * x0 + p1[unsafe_offset=i] * x1
-                    + p2[unsafe_offset=i] * x2 + p3[unsafe_offset=i] * x3
+                yc.unsafe_offset(i)[] = (
+                    yc.unsafe_offset(i)[]
+                    + p0.unsafe_offset(i)[] * x0 + p1.unsafe_offset(i)[] * x1
+                    + p2.unsafe_offset(i)[] * x2 + p3.unsafe_offset(i)[] * x3
                 )
                 i += 1
             j += 4
@@ -245,7 +245,7 @@ def matvec(A: Mat, x: Vec) -> Vec:
             var xj = x[j]
             var p = base.unsafe_offset(j * cs + r0)
             for i in range(rlen):
-                yc[unsafe_offset=i] = yc[unsafe_offset=i] + p[unsafe_offset=i] * xj
+                yc.unsafe_offset(i)[] = yc.unsafe_offset(i)[] + p.unsafe_offset(i)[] * xj
             j += 1
 
     if m * n < PAR_ELEMS or nchunks == 1:

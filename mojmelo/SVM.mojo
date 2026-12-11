@@ -7,7 +7,7 @@ from mojmelo.internal.libsvm.svm_model import svm_model
 from mojmelo.internal.libsvm.svm import svm_check_parameter, svm_train, svm_predict, svm_decision_function, svm_free_and_destroy_model
 from mojmelo.utils.algorithm import parallelize
 from std import random
-from std.memory import unsafe_memcpy, Layout
+from std.memory import unsafe_memcpy, alloc, Layout
 from std.sys import size_of
 
 struct SVC(CV, Copyable):
@@ -145,9 +145,9 @@ struct SVC(CV, Copyable):
             for c in range(X.width):
                 var val: Float64
                 if X.order == 'c':
-                    val = X_float64[unsafe_offset=(i * X.width) + c]
+                    val = X_float64.unsafe_offset((i * X.width) + c)[]
                 else:
-                    val = X_float64[unsafe_offset=(c * X.height) + i]
+                    val = X_float64.unsafe_offset((c * X.height) + i)[]
                 if val != 0.0:
                     self._x_list[i].append(svm_node(c+1, val))
             self._x_list[i].append(svm_node(-1, 0))
@@ -184,13 +184,13 @@ struct SVC(CV, Copyable):
             for c in range(X.width):
                 var val: Float64
                 if X.order == 'c':
-                    val = X_float64[unsafe_offset=(i * X.width) + c]
+                    val = X_float64.unsafe_offset((i * X.width) + c)[]
                 else:
-                    val = X_float64[unsafe_offset=(c * X.height) + i]
+                    val = X_float64.unsafe_offset((c * X.height) + i)[]
                 if val != 0.0:
                     x_list.append(svm_node(c+1, val))
             x_list.append(svm_node(-1, 0))
-            y_ptr[unsafe_offset=i] = svm_predict(self._model.value()[], Pointer[svm_node, MutUntrackedOrigin](unsafe_from_address=Int(x_list.unsafe_ptr())))
+            y_ptr.unsafe_offset(i)[] = svm_predict(self._model.value()[], Pointer[svm_node, MutUntrackedOrigin](unsafe_from_address=Int(x_list.unsafe_ptr())))
             _ = x_list
         parallelize(p, X.height)
 
@@ -213,9 +213,9 @@ struct SVC(CV, Copyable):
             for c in range(X.width):
                 var val: Float64
                 if X.order == 'c':
-                    val = X_float64[unsafe_offset=(i * X.width) + c]
+                    val = X_float64.unsafe_offset((i * X.width) + c)[]
                 else:
-                    val = X_float64[unsafe_offset=(c * X.height) + i]
+                    val = X_float64.unsafe_offset((c * X.height) + i)[]
                 if val != 0.0:
                     x_list.append(svm_node(c+1, val))
             x_list.append(svm_node(-1, 0))
@@ -257,7 +257,7 @@ struct SVC(CV, Copyable):
             f.write_bytes(Span(unsafe_ptr=X.data.unsafe_bitcast[UInt8](), length=4*_model[].l*self._n_features))
             _ = X
             for i in range(_model[].nr_class-1):
-                f.write_bytes(Span(unsafe_ptr=_model[].sv_coef.value()[unsafe_offset=i].value().unsafe_bitcast[UInt8](), length=8*_model[].l))
+                f.write_bytes(Span(unsafe_ptr=_model[].sv_coef.value().unsafe_offset(i)[].value().unsafe_bitcast[UInt8](), length=8*_model[].l))
             f.write_bytes(Span(unsafe_ptr=_model[].rho.value().unsafe_bitcast[UInt8](), length=8*(_model[].nr_class*(_model[].nr_class-1))//2))
             if self.probability:
                 f.write_bytes(Span(unsafe_ptr=_model[].probA.value().unsafe_bitcast[UInt8](), length=8*(_model[].nr_class*(_model[].nr_class-1))//2))
@@ -330,9 +330,9 @@ struct SVC(CV, Copyable):
                 for c in range(X_mat.width):
                     var val: Float64
                     if X_mat.order == 'c':
-                        val = X_float64[unsafe_offset=(i * X_mat.width) + c]
+                        val = X_float64.unsafe_offset((i * X_mat.width) + c)[]
                     else:
-                        val = X_float64[unsafe_offset=(c * X_mat.height) + i]
+                        val = X_float64.unsafe_offset((c * X_mat.height) + i)[]
                     if val != 0.0:
                         model._x_list[i].append(svm_node(c+1, val))
                 model._x_list[i].append(svm_node(-1, 0))
@@ -342,8 +342,8 @@ struct SVC(CV, Copyable):
 
             var sv_coef = alloc(Layout[Optional[Pointer[Float64, MutUntrackedOrigin]]](length=nr_class-1)).unsafe_leak()
             for i in range(nr_class-1):
-                sv_coef[unsafe_offset=i] = alloc(Layout[Float64](length=l)).unsafe_leak()
-                unsafe_memcpy(dest=sv_coef[unsafe_offset=i].value(), src=f.read_bytes(8*l).unsafe_ptr().unsafe_bitcast[Float64](), count=l)
+                sv_coef.unsafe_offset(i)[] = alloc(Layout[Float64](length=l)).unsafe_leak()
+                unsafe_memcpy(dest=sv_coef.unsafe_offset(i)[].value(), src=f.read_bytes(8*l).unsafe_ptr().unsafe_bitcast[Float64](), count=l)
             var rho = alloc(Layout[Float64](length=(nr_class*(nr_class-1))//2)).unsafe_leak()
             unsafe_memcpy(dest=rho, src=f.read_bytes(8*(nr_class*(nr_class-1))//2).unsafe_ptr().unsafe_bitcast[Float64](), count=(nr_class*(nr_class-1))//2)
             var probA = Optional[Pointer[Float64, MutUntrackedOrigin]]()
@@ -383,8 +383,8 @@ struct SVC(CV, Copyable):
         var support_vectors_ = Matrix.zeros(model[].l, self._n_features)
         for row in range(support_vectors_.height):
             var pointer = 0
-            while model[].SV.value()[unsafe_offset=row][unsafe_offset=pointer].index != -1:
-                support_vectors_[row, model[].SV.value()[unsafe_offset=row][unsafe_offset=pointer].index-1] = model[].SV.value()[unsafe_offset=row][unsafe_offset=pointer].value.cast[DType.float32]()
+            while model[].SV.value().unsafe_offset(row)[].unsafe_offset(pointer)[].index != -1:
+                support_vectors_[row, model[].SV.value().unsafe_offset(row)[].unsafe_offset(pointer)[].index-1] = model[].SV.value().unsafe_offset(row)[].unsafe_offset(pointer)[].value.cast[DType.float32]()
                 pointer += 1
         return support_vectors_^
 

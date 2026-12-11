@@ -3,7 +3,7 @@ from mojmelo.DecisionTree import Node
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.utils.utils import CV, sigmoid, log_g, log_h, mse_g, mse_h, softmax_g, softmax_h, softmax_link, MODEL_IDS
 from mojmelo.utils.algorithm import parallelize
-from std.memory import Layout
+from std.memory import alloc, Layout
 
 struct GBDT(CV, Copyable):
 	"""Gradient Boosting with support for both classification and regression."""
@@ -93,8 +93,8 @@ struct GBDT(CV, Copyable):
 					var tree = BDecisionTree(min_samples_split = self.min_samples_split, max_depth = self.max_depth, reg_lambda = self.reg_lambda, reg_alpha = self.reg_alpha, gamma = self.gamma, n_bins=self.n_bins)
 					tree.fit(X_F, g=g['', k], h=h['', k])
 					(self.trees.unsafe_offset(t_i * self.num_class + k)).unsafe_write(tree)
-					self.trees[unsafe_offset=t_i * self.num_class + k]._moveinit_(tree)
-					score['', k] += self.learning_rate * self.trees[unsafe_offset=t_i * self.num_class + k].predict(X)
+					self.trees.unsafe_offset(t_i * self.num_class + k)[]._moveinit_(tree)
+					score['', k] += self.learning_rate * self.trees.unsafe_offset(t_i * self.num_class + k)[].predict(X)
 				except e:
 					print('Error:', e)
 			parallelize(p, self.num_class)
@@ -112,7 +112,7 @@ struct GBDT(CV, Copyable):
 
 			def per_tree(i: Int) {mut score, self, k, X}:
 				try:
-					score['', i] = self.learning_rate * self.trees[unsafe_offset=i * self.num_class + k].predict(X)
+					score['', i] = self.learning_rate * self.trees.unsafe_offset(i * self.num_class + k)[].predict(X)
 				except e:
 					print('Error:', e)
 			parallelize(per_tree, self.n_trees)
@@ -141,7 +141,7 @@ struct GBDT(CV, Copyable):
 			for t_i in range(self.n_trees * self.num_class):
 				var node_list = List[Node]()
 				var children_index_list = List[Tuple[Int, Int]]()
-				var stack = List([self.trees[unsafe_offset=t_i].root.value()[].copy()])
+				var stack = List([self.trees.unsafe_offset(t_i)[].root.value()[].copy()])
 				while len(stack) > 0:
 					var node = stack.pop()
 					var children_index = (-1, -1)
@@ -200,7 +200,7 @@ struct GBDT(CV, Copyable):
 					if children_index_list[i][1] != -1:
 						node_list[i][].right = node_list[children_index_list[i][1]]
 				model.trees.unsafe_offset(t_i).unsafe_write(tree)
-				model.trees[unsafe_offset=t_i]._moveinit_(tree)
+				model.trees.unsafe_offset(t_i)[]._moveinit_(tree)
 		return model^
 
 	def __init__(out self, params: Dict[String, String]) raises:

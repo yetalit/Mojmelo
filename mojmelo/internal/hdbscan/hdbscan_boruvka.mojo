@@ -118,13 +118,13 @@ struct HDBSCANBoruvka:
 
         def find_edge(i: Int) {k, self, mut edge_j, mut edge_d}:
             for j in range(k):
-                var nb = self.tree[].knn_idx[unsafe_offset=i * k + j]
+                var nb = self.tree[].knn_idx.unsafe_offset(i * k + j)[]
                 if nb == i:
                     continue
-                if self.tree[].core_dist[unsafe_offset=i] >= self.tree[].core_dist[unsafe_offset=nb]:
+                if self.tree[].core_dist.unsafe_offset(i)[] >= self.tree[].core_dist.unsafe_offset(nb)[]:
                     edge_j[i] = nb
-                    edge_d[i] = max(self.tree[].core_dist[unsafe_offset=i],
-                                    self.tree[].knn_dist[unsafe_offset=i * k + j])
+                    edge_d[i] = max(self.tree[].core_dist.unsafe_offset(i)[],
+                                    self.tree[].knn_dist.unsafe_offset(i * k + j)[])
                     break
         parallelize(find_edge, self.n)
 
@@ -152,8 +152,8 @@ struct HDBSCANBoruvka:
                  q: Int) -> Float32:
         if self.alpha != 1.0:
             d2 /= (self.alpha * self.alpha)
-        return max(max(d2, self.tree[].core_dist[unsafe_offset=p]),
-                   self.tree[].core_dist[unsafe_offset=q])
+        return max(max(d2, self.tree[].core_dist.unsafe_offset(p)[]),
+                   self.tree[].core_dist.unsafe_offset(q)[])
 
     # ------------------------------------------------------------------ #
     #  Component + node label update (one call per Borůvka round)         #
@@ -230,10 +230,10 @@ struct HDBSCANBoruvka:
         )
         # Apply core distance floor: effective lb for mutual reachability
         var lb_mr = max(max(lb2, core_p), Float32(0))
-        if lb_mr >= heap_dist[unsafe_offset=0]:
+        if lb_mr >= heap_dist.unsafe_offset(0)[]:
             return
         # Also prune against the shared per-component bound
-        if lb_mr >= comp_bound[unsafe_offset=0]:
+        if lb_mr >= comp_bound.unsafe_offset(0)[]:
             return
 
         # --- Leaf: examine every point in the node ---
@@ -242,7 +242,7 @@ struct HDBSCANBoruvka:
                 var q = self.tree[].build_idx[i]
                 if self.component_of_point[q] == point_component:
                     continue
-                if self.tree[].core_dist[unsafe_offset=q] >= comp_bound[unsafe_offset=0]:
+                if self.tree[].core_dist.unsafe_offset(q)[] >= comp_bound.unsafe_offset(0)[]:
                     continue
 
                 var xq = self.tree[].data.unsafe_offset(q * self.dim)
@@ -255,15 +255,15 @@ struct HDBSCANBoruvka:
 
                 var mr = self.mr_rdist(d2, point_idx, q)
 
-                if mr < heap_dist[unsafe_offset=0]:
-                    heap_dist[unsafe_offset=0] = mr
-                    heap_nbr[unsafe_offset=0]  = q
+                if mr < heap_dist.unsafe_offset(0)[]:
+                    heap_dist.unsafe_offset(0)[] = mr
+                    heap_nbr.unsafe_offset(0)[]  = q
                     # Also record query point so merge_components can read it
                     self.candidate_point[point_idx] = point_idx
                     # Tighten the shared component bound immediately so that
                     # other points in the same component benefit from this find.
-                    if mr < comp_bound[unsafe_offset=0]:
-                        comp_bound[unsafe_offset=0] = mr
+                    if mr < comp_bound.unsafe_offset(0)[]:
+                        comp_bound.unsafe_offset(0)[] = mr
             return
 
         # --- Internal node: recurse into closer child first ---
@@ -311,7 +311,7 @@ struct HDBSCANBoruvka:
                     comp,
                     Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(heap_dist)),
                     Pointer[Int, MutUntrackedOrigin](unsafe_from_address=Int(heap_nbr)),
-                    self.tree[].core_dist[unsafe_offset=i],
+                    self.tree[].core_dist.unsafe_offset(i)[],
                     Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(comp_bnd))
                 )
             except e:

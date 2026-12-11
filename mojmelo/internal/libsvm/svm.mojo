@@ -1,6 +1,6 @@
 # Re-implementation of libsvm, a library for support vector machines by Chih-Chung Chang and Chih-Jen Lin (https://www.csie.ntu.edu.tw/~cjlin/libsvm/) with some modifications.
 
-from std.memory import unsafe_memcpy, unsafe_memset_zero, unsafe_memset, Layout
+from std.memory import unsafe_memcpy, unsafe_memset_zero, unsafe_memset, alloc, Layout
 from .svm_node import svm_node
 from .svm_parameter import svm_parameter
 from .svm_problem import svm_problem
@@ -84,25 +84,25 @@ def k_function(var x: Pointer[svm_node, MutUntrackedOrigin], var y: Pointer[svm_
     if param.kernel_type == svm_parameter.SIGMOID:
         return math.tanh(param.gamma*dot(x,y)+param.coef0)
     if param.kernel_type == svm_parameter.PRECOMPUTED:  # x: test (validation), y: SV
-        return x[unsafe_offset=Int(y[].value)].value
+        return x.unsafe_offset(Int(y[].value))[].value
     else:
         return 0  # Unreachable
 
 @inline(.always)
 def kernel_linear(k: kernel_params, i: Int, j: Int) -> Float64:
-    return dot(k.x[unsafe_offset=i],k.x[unsafe_offset=j])
+    return dot(k.x.unsafe_offset(i)[],k.x.unsafe_offset(j)[])
 @inline(.always)
 def kernel_poly(k: kernel_params, i: Int, j: Int) -> Float64:
-    return powi(k.gamma*dot(k.x[unsafe_offset=i],k.x[unsafe_offset=j])+k.coef0,k.degree)
+    return powi(k.gamma*dot(k.x.unsafe_offset(i)[],k.x.unsafe_offset(j)[])+k.coef0,k.degree)
 @inline(.always)
 def kernel_rbf(k: kernel_params, i: Int, j: Int) -> Float64:
-    return math.exp(-k.gamma*(k.x_square[unsafe_offset=i]+k.x_square[unsafe_offset=j]-2*dot(k.x[unsafe_offset=i],k.x[unsafe_offset=j])))
+    return math.exp(-k.gamma*(k.x_square.unsafe_offset(i)[]+k.x_square.unsafe_offset(j)[]-2*dot(k.x.unsafe_offset(i)[],k.x.unsafe_offset(j)[])))
 @inline(.always)
 def kernel_sigmoid(k: kernel_params, i: Int, j: Int) -> Float64:
-    return math.tanh(k.gamma*dot(k.x[unsafe_offset=i],k.x[unsafe_offset=j])+k.coef0)
+    return math.tanh(k.gamma*dot(k.x.unsafe_offset(i)[],k.x.unsafe_offset(j)[])+k.coef0)
 @inline(.always)
 def kernel_precomputed(k: kernel_params, i: Int, j: Int) -> Float64:
-    return k.x[unsafe_offset=i][unsafe_offset=Int(k.x[unsafe_offset=j][unsafe_offset=0].value)].value
+    return k.x.unsafe_offset(i)[].unsafe_offset(Int(k.x.unsafe_offset(j)[].unsafe_offset(0)[].value))[].value
 
 struct head_t(RegisterPassable):
     var prev: Optional[Pointer[head_t, MutUntrackedOrigin]]
@@ -195,15 +195,15 @@ struct Cache:
             return
 
         var head = self.head.value()
-        if head[unsafe_offset=i]._len:
+        if head.unsafe_offset(i)[]._len:
             self.lru_delete(head.unsafe_offset(i))
-        if head[unsafe_offset=j]._len:
+        if head.unsafe_offset(j)[]._len:
             self.lru_delete(head.unsafe_offset(j))
-        swap(head[unsafe_offset=i].data,head[unsafe_offset=j].data)
-        swap(head[unsafe_offset=i]._len,head[unsafe_offset=j]._len)
-        if head[unsafe_offset=i]._len:
+        swap(head.unsafe_offset(i)[].data,head.unsafe_offset(j)[].data)
+        swap(head.unsafe_offset(i)[]._len,head.unsafe_offset(j)[]._len)
+        if head.unsafe_offset(i)[]._len:
             self.lru_insert(head.unsafe_offset(i))
-        if head[unsafe_offset=j]._len:
+        if head.unsafe_offset(j)[]._len:
             self.lru_insert(head.unsafe_offset(j))
 
         if i>j:
@@ -213,7 +213,7 @@ struct Cache:
         while h != Pointer(to=self.lru_head):
             if h[]._len > i:
                 if(h[]._len > j):
-                    swap(h[].data.value()[unsafe_offset=i],h[].data.value()[unsafe_offset=j])
+                    swap(h[].data.value().unsafe_offset(i)[],h[].data.value().unsafe_offset(j)[])
                 else:
                     # give up
                     self.lru_delete(h)
@@ -351,32 +351,32 @@ struct Solver:
         self.unshrink = False
 
     def get_C(self, i: Int) -> Float64:
-        return self.Cp if self.y[unsafe_offset=i] > 0 else self.Cn
+        return self.Cp if self.y.unsafe_offset(i)[] > 0 else self.Cn
 
     def update_alpha_status(self, i: Int):
-        if self.alpha[unsafe_offset=i] >= self.get_C(i):
-            self.alpha_status[unsafe_offset=i] = self.UPPER_BOUND
-        elif self.alpha[unsafe_offset=i] <= 0:
-            self.alpha_status[unsafe_offset=i] = self.LOWER_BOUND
+        if self.alpha.unsafe_offset(i)[] >= self.get_C(i):
+            self.alpha_status.unsafe_offset(i)[] = self.UPPER_BOUND
+        elif self.alpha.unsafe_offset(i)[] <= 0:
+            self.alpha_status.unsafe_offset(i)[] = self.LOWER_BOUND
         else:
-            self.alpha_status[unsafe_offset=i] = self.FREE
+            self.alpha_status.unsafe_offset(i)[] = self.FREE
 
     def is_upper_bound(self, i: Int) -> Bool:
-        return self.alpha_status[unsafe_offset=i] == self.UPPER_BOUND
+        return self.alpha_status.unsafe_offset(i)[] == self.UPPER_BOUND
     def is_lower_bound(self, i: Int) -> Bool:
-        return self.alpha_status[unsafe_offset=i] == self.LOWER_BOUND
+        return self.alpha_status.unsafe_offset(i)[] == self.LOWER_BOUND
     def is_free(self, i: Int) -> Bool:
-        return self.alpha_status[unsafe_offset=i] == self.FREE
+        return self.alpha_status.unsafe_offset(i)[] == self.FREE
 
     def swap_index[QM: QMatrix](self, mut Q: QM, i: Int, j: Int):
         Q.swap_index(i,j)
-        swap(self.y[unsafe_offset=i], self.y[unsafe_offset=j])
-        swap(self.G[unsafe_offset=i], self.G[unsafe_offset=j])
-        swap(self.alpha_status[unsafe_offset=i], self.alpha_status[unsafe_offset=j])
-        swap(self.alpha[unsafe_offset=i], self.alpha[unsafe_offset=j])
-        swap(self.p[unsafe_offset=i], self.p[unsafe_offset=j])
-        swap(self.active_set[unsafe_offset=i], self.active_set[unsafe_offset=j])
-        swap(self.G_bar[unsafe_offset=i], self.G_bar[unsafe_offset=j])
+        swap(self.y.unsafe_offset(i)[], self.y.unsafe_offset(j)[])
+        swap(self.G.unsafe_offset(i)[], self.G.unsafe_offset(j)[])
+        swap(self.alpha_status.unsafe_offset(i)[], self.alpha_status.unsafe_offset(j)[])
+        swap(self.alpha.unsafe_offset(i)[], self.alpha.unsafe_offset(j)[])
+        swap(self.p.unsafe_offset(i)[], self.p.unsafe_offset(j)[])
+        swap(self.active_set.unsafe_offset(i)[], self.active_set.unsafe_offset(j)[])
+        swap(self.G_bar.unsafe_offset(i)[], self.G_bar.unsafe_offset(j)[])
 
     def reconstruct_gradient[QM: QMatrix](self, mut Q: QM):
         # reconstruct inactive elements of G from G_bar and free variables
@@ -387,7 +387,7 @@ struct Solver:
         var nr_free = 0
 
         for j in range(self.active_size, self.l):
-            self.G[unsafe_offset=j] = self.G_bar[unsafe_offset=j] + self.p[unsafe_offset=j]
+            self.G.unsafe_offset(j)[] = self.G_bar.unsafe_offset(j)[] + self.p.unsafe_offset(j)[]
 
         for j in range(self.active_size):
             if self.is_free(j):
@@ -401,14 +401,14 @@ struct Solver:
                 var Q_i = Q.get_Q(i,self.active_size)
                 for j in range(self.active_size):
                     if self.is_free(j):
-                        self.G[unsafe_offset=i] += self.alpha[unsafe_offset=j] * Q_i[unsafe_offset=j].cast[DType.float64]()
+                        self.G.unsafe_offset(i)[] += self.alpha.unsafe_offset(j)[] * Q_i.unsafe_offset(j)[].cast[DType.float64]()
         else:
             for i in range(self.active_size):
                 if self.is_free(i):
                     var Q_i = Q.get_Q(i,self.l)
-                    var alpha_i = self.alpha[unsafe_offset=i]
+                    var alpha_i = self.alpha.unsafe_offset(i)[]
                     for j in range(self.active_size, self.l):
-                        self.G[unsafe_offset=j] += alpha_i * Q_i[unsafe_offset=j].cast[DType.float64]()
+                        self.G.unsafe_offset(j)[] += alpha_i * Q_i.unsafe_offset(j)[].cast[DType.float64]()
 
     def Solve[QM: QMatrix](mut self, l: Int, mut Q: QM, p_: Optional[Pointer[Float64, MutUntrackedOrigin]], y_: Optional[Pointer[Int8, MutUntrackedOrigin]],
                 alpha_: Pointer[Float64, MutUntrackedOrigin], Cp: Float64, Cn: Float64, eps: Float64, mut si: SolutionInfo, shrinking: Int):
@@ -429,12 +429,12 @@ struct Solver:
         # initialize alpha_status
         self.alpha_status = alloc(Layout[Int8](length=self.l)).unsafe_leak()
         for i in range(self.l):
-            if self.alpha[unsafe_offset=i] >= (self.Cp if self.y[unsafe_offset=i] > 0 else self.Cn):
-                self.alpha_status[unsafe_offset=i] = self.UPPER_BOUND
-            elif self.alpha[unsafe_offset=i] <= 0:
-                self.alpha_status[unsafe_offset=i] = self.LOWER_BOUND
+            if self.alpha.unsafe_offset(i)[] >= (self.Cp if self.y.unsafe_offset(i)[] > 0 else self.Cn):
+                self.alpha_status.unsafe_offset(i)[] = self.UPPER_BOUND
+            elif self.alpha.unsafe_offset(i)[] <= 0:
+                self.alpha_status.unsafe_offset(i)[] = self.LOWER_BOUND
             else:
-                self.alpha_status[unsafe_offset=i] = self.FREE
+                self.alpha_status.unsafe_offset(i)[] = self.FREE
 
         # initialize active set (for shrinking)
         try:
@@ -442,7 +442,7 @@ struct Solver:
         except:
             self.active_set = alloc(Layout[Int](length=self.l)).unsafe_leak()
             for i in range(self.l):
-                self.active_set[unsafe_offset=i] = i
+                self.active_set.unsafe_offset(i)[] = i
         self.active_size = self.l
 
         # initialize gradient
@@ -454,12 +454,12 @@ struct Solver:
         for i in range(self.l):
             if not self.is_lower_bound(i):
                 var Q_i = Q.get_Q(i,self.l)
-                var alpha_i = self.alpha[unsafe_offset=i]
+                var alpha_i = self.alpha.unsafe_offset(i)[]
                 for j in range(self.l):
-                    self.G[unsafe_offset=j] += alpha_i*Q_i[unsafe_offset=j].cast[DType.float64]()
+                    self.G.unsafe_offset(j)[] += alpha_i*Q_i.unsafe_offset(j)[].cast[DType.float64]()
                 if self.is_upper_bound(i):
                     for j in range(self.l):
-                        self.G_bar[unsafe_offset=j] += self.get_C(i) * Q_i[unsafe_offset=j].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(j)[] += self.get_C(i) * Q_i.unsafe_offset(j)[].cast[DType.float64]()
 
         # optimization step
 
@@ -497,67 +497,67 @@ struct Solver:
             var C_i = self.get_C(i)
             var C_j = self.get_C(j)
 
-            var old_alpha_i = self.alpha[unsafe_offset=i]
-            var old_alpha_j = self.alpha[unsafe_offset=j]
+            var old_alpha_i = self.alpha.unsafe_offset(i)[]
+            var old_alpha_j = self.alpha.unsafe_offset(j)[]
 
-            if self.y[unsafe_offset=i]!=self.y[unsafe_offset=j]:
-                var quad_coef = self.QD[unsafe_offset=i]+self.QD[unsafe_offset=j]+2*Q_i[unsafe_offset=j].cast[DType.float64]()
+            if self.y.unsafe_offset(i)[]!=self.y.unsafe_offset(j)[]:
+                var quad_coef = self.QD.unsafe_offset(i)[]+self.QD.unsafe_offset(j)[]+2*Q_i.unsafe_offset(j)[].cast[DType.float64]()
                 if quad_coef <= 0:
                     quad_coef = TAU
-                var delta = (-self.G[unsafe_offset=i]-self.G[unsafe_offset=j])/quad_coef
-                var diff = self.alpha[unsafe_offset=i] - self.alpha[unsafe_offset=j]
-                self.alpha[unsafe_offset=i] += delta
-                self.alpha[unsafe_offset=j] += delta
+                var delta = (-self.G.unsafe_offset(i)[]-self.G.unsafe_offset(j)[])/quad_coef
+                var diff = self.alpha.unsafe_offset(i)[] - self.alpha.unsafe_offset(j)[]
+                self.alpha.unsafe_offset(i)[] += delta
+                self.alpha.unsafe_offset(j)[] += delta
 
                 if(diff > 0):
-                    if self.alpha[unsafe_offset=j] < 0:
-                        self.alpha[unsafe_offset=j] = 0
-                        self.alpha[unsafe_offset=i] = diff
+                    if self.alpha.unsafe_offset(j)[] < 0:
+                        self.alpha.unsafe_offset(j)[] = 0
+                        self.alpha.unsafe_offset(i)[] = diff
                 else:
-                    if self.alpha[unsafe_offset=i] < 0:
-                        self.alpha[unsafe_offset=i] = 0
-                        self.alpha[unsafe_offset=j] = -diff
+                    if self.alpha.unsafe_offset(i)[] < 0:
+                        self.alpha.unsafe_offset(i)[] = 0
+                        self.alpha.unsafe_offset(j)[] = -diff
                 if diff > C_i - C_j:
-                    if self.alpha[unsafe_offset=i] > C_i:
-                        self.alpha[unsafe_offset=i] = C_i
-                        self.alpha[unsafe_offset=j] = C_i - diff
+                    if self.alpha.unsafe_offset(i)[] > C_i:
+                        self.alpha.unsafe_offset(i)[] = C_i
+                        self.alpha.unsafe_offset(j)[] = C_i - diff
                 else:
-                    if self.alpha[unsafe_offset=j] > C_j:
-                        self.alpha[unsafe_offset=j] = C_j
-                        self.alpha[unsafe_offset=i] = C_j + diff
+                    if self.alpha.unsafe_offset(j)[] > C_j:
+                        self.alpha.unsafe_offset(j)[] = C_j
+                        self.alpha.unsafe_offset(i)[] = C_j + diff
             else:
-                var quad_coef = self.QD[unsafe_offset=i]+self.QD[unsafe_offset=j]-2*Q_i[unsafe_offset=j].cast[DType.float64]()
+                var quad_coef = self.QD.unsafe_offset(i)[]+self.QD.unsafe_offset(j)[]-2*Q_i.unsafe_offset(j)[].cast[DType.float64]()
                 if quad_coef <= 0:
                     quad_coef = TAU
-                var delta = (self.G[unsafe_offset=i]-self.G[unsafe_offset=j])/quad_coef
-                var sum = self.alpha[unsafe_offset=i] + self.alpha[unsafe_offset=j]
-                self.alpha[unsafe_offset=i] -= delta
-                self.alpha[unsafe_offset=j] += delta
+                var delta = (self.G.unsafe_offset(i)[]-self.G.unsafe_offset(j)[])/quad_coef
+                var sum = self.alpha.unsafe_offset(i)[] + self.alpha.unsafe_offset(j)[]
+                self.alpha.unsafe_offset(i)[] -= delta
+                self.alpha.unsafe_offset(j)[] += delta
 
                 if sum > C_i:
-                    if self.alpha[unsafe_offset=i] > C_i:
-                        self.alpha[unsafe_offset=i] = C_i
-                        self.alpha[unsafe_offset=j] = sum - C_i
+                    if self.alpha.unsafe_offset(i)[] > C_i:
+                        self.alpha.unsafe_offset(i)[] = C_i
+                        self.alpha.unsafe_offset(j)[] = sum - C_i
                 else:
-                    if self.alpha[unsafe_offset=j] < 0:
-                        self.alpha[unsafe_offset=j] = 0
-                        self.alpha[unsafe_offset=i] = sum
+                    if self.alpha.unsafe_offset(j)[] < 0:
+                        self.alpha.unsafe_offset(j)[] = 0
+                        self.alpha.unsafe_offset(i)[] = sum
                 if sum > C_j:
-                    if self.alpha[unsafe_offset=j] > C_j:
-                        self.alpha[unsafe_offset=j] = C_j
-                        self.alpha[unsafe_offset=i] = sum - C_j
+                    if self.alpha.unsafe_offset(j)[] > C_j:
+                        self.alpha.unsafe_offset(j)[] = C_j
+                        self.alpha.unsafe_offset(i)[] = sum - C_j
                 else:
-                    if self.alpha[unsafe_offset=i] < 0:
-                        self.alpha[unsafe_offset=i] = 0
-                        self.alpha[unsafe_offset=j] = sum
+                    if self.alpha.unsafe_offset(i)[] < 0:
+                        self.alpha.unsafe_offset(i)[] = 0
+                        self.alpha.unsafe_offset(j)[] = sum
 
             # update G
 
-            var delta_alpha_i = self.alpha[unsafe_offset=i] - old_alpha_i
-            var delta_alpha_j = self.alpha[unsafe_offset=j] - old_alpha_j
+            var delta_alpha_i = self.alpha.unsafe_offset(i)[] - old_alpha_i
+            var delta_alpha_j = self.alpha.unsafe_offset(j)[] - old_alpha_j
 
             for k in range(self.active_size):
-                self.G[unsafe_offset=k] += Q_i[unsafe_offset=k].cast[DType.float64]()*delta_alpha_i + Q_j[unsafe_offset=k].cast[DType.float64]()*delta_alpha_j
+                self.G.unsafe_offset(k)[] += Q_i.unsafe_offset(k)[].cast[DType.float64]()*delta_alpha_i + Q_j.unsafe_offset(k)[].cast[DType.float64]()*delta_alpha_j
 
             # update alpha_status and G_bar
 
@@ -569,19 +569,19 @@ struct Solver:
                 Q_i = Q.get_Q(i,self.l)
                 if ui:
                     for k in range(self.l):
-                        self.G_bar[unsafe_offset=k] -= C_i * Q_i[unsafe_offset=k].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(k)[] -= C_i * Q_i.unsafe_offset(k)[].cast[DType.float64]()
                 else:
                     for k in range(self.l):
-                        self.G_bar[unsafe_offset=k] += C_i * Q_i[unsafe_offset=k].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(k)[] += C_i * Q_i.unsafe_offset(k)[].cast[DType.float64]()
 
             if uj != self.is_upper_bound(j):
                 Q_j = Q.get_Q(j,self.l)
                 if uj:
                     for k in range(self.l):
-                        self.G_bar[unsafe_offset=k] -= C_j * Q_j[unsafe_offset=k].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(k)[] -= C_j * Q_j.unsafe_offset(k)[].cast[DType.float64]()
                 else:
                     for k in range(self.l):
-                        self.G_bar[unsafe_offset=k] += C_j * Q_j[unsafe_offset=k].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(k)[] += C_j * Q_j.unsafe_offset(k)[].cast[DType.float64]()
 
         if iter >= max_iter:
             if(self.active_size < self.l):
@@ -597,14 +597,14 @@ struct Solver:
         # calculate objective value
         var v = 0.0
         for i in range(self.l):
-            v += self.alpha[unsafe_offset=i] * (self.G[unsafe_offset=i] + self.p[unsafe_offset=i])
+            v += self.alpha.unsafe_offset(i)[] * (self.G.unsafe_offset(i)[] + self.p.unsafe_offset(i)[])
 
         si.obj = v/2
 
         # put back the solution
 
         for i in range(self.l):
-            alpha_[unsafe_offset=self.active_set[unsafe_offset=i]] = self.alpha[unsafe_offset=i]
+            alpha_.unsafe_offset(self.active_set.unsafe_offset(i)[])[] = self.alpha.unsafe_offset(i)[]
 
         # juggle everything back
 
@@ -640,15 +640,15 @@ struct Solver:
         var obj_diff_min = math.inf[DType.float64]()
 
         for t in range(self.active_size):
-            if self.y[unsafe_offset=t]== 1:
+            if self.y.unsafe_offset(t)[]== 1:
                 if not self.is_upper_bound(t):
-                    if -self.G[unsafe_offset=t] >= Gmax:
-                        Gmax = -self.G[unsafe_offset=t]
+                    if -self.G.unsafe_offset(t)[] >= Gmax:
+                        Gmax = -self.G.unsafe_offset(t)[]
                         Gmax_idx = t
             else:
                 if not self.is_lower_bound(t):
-                    if self.G[unsafe_offset=t] >= Gmax:
-                        Gmax = self.G[unsafe_offset=t]
+                    if self.G.unsafe_offset(t)[] >= Gmax:
+                        Gmax = self.G.unsafe_offset(t)[]
                         Gmax_idx = t
 
         var i = Gmax_idx
@@ -657,14 +657,14 @@ struct Solver:
             Q_i = Q.get_Q(i,self.active_size)
 
         for j in range(self.active_size):
-            if self.y[unsafe_offset=j]==1:
+            if self.y.unsafe_offset(j)[]==1:
                 if not self.is_lower_bound(j):
-                    var grad_diff=Gmax+self.G[unsafe_offset=j]
-                    if self.G[unsafe_offset=j] >= Gmax2:
-                        Gmax2 = self.G[unsafe_offset=j]
+                    var grad_diff=Gmax+self.G.unsafe_offset(j)[]
+                    if self.G.unsafe_offset(j)[] >= Gmax2:
+                        Gmax2 = self.G.unsafe_offset(j)[]
                     if grad_diff > 0:
                         var obj_diff: Float64
-                        var quad_coef = self.QD[unsafe_offset=i]+self.QD[unsafe_offset=j]-2.0*self.y[unsafe_offset=i].cast[DType.float64]()*Q_i[unsafe_offset=j].cast[DType.float64]()
+                        var quad_coef = self.QD.unsafe_offset(i)[]+self.QD.unsafe_offset(j)[]-2.0*self.y.unsafe_offset(i)[].cast[DType.float64]()*Q_i.unsafe_offset(j)[].cast[DType.float64]()
                         if quad_coef > 0:
                             obj_diff = -(grad_diff*grad_diff)/quad_coef
                         else:
@@ -675,12 +675,12 @@ struct Solver:
                             obj_diff_min = obj_diff
             else:
                 if not self.is_upper_bound(j):
-                    var grad_diff= Gmax-self.G[unsafe_offset=j]
-                    if -self.G[unsafe_offset=j] >= Gmax2:
-                        Gmax2 = -self.G[unsafe_offset=j]
+                    var grad_diff= Gmax-self.G.unsafe_offset(j)[]
+                    if -self.G.unsafe_offset(j)[] >= Gmax2:
+                        Gmax2 = -self.G.unsafe_offset(j)[]
                     if grad_diff > 0:
                         var obj_diff: Float64
-                        var quad_coef = self.QD[unsafe_offset=i]+self.QD[unsafe_offset=j]+2.0*self.y[unsafe_offset=i].cast[DType.float64]()*Q_i[unsafe_offset=j].cast[DType.float64]()
+                        var quad_coef = self.QD.unsafe_offset(i)[]+self.QD.unsafe_offset(j)[]+2.0*self.y.unsafe_offset(i)[].cast[DType.float64]()*Q_i.unsafe_offset(j)[].cast[DType.float64]()
                         if quad_coef > 0:
                             obj_diff = -(grad_diff*grad_diff)/quad_coef
                         else:
@@ -699,15 +699,15 @@ struct Solver:
 
     def be_shrunk(self, i: Int, Gmax1: Float64, Gmax2: Float64) -> Bool:
         if self.is_upper_bound(i):
-            if self.y[unsafe_offset=i]==1:
-                return -self.G[unsafe_offset=i] > Gmax1
+            if self.y.unsafe_offset(i)[]==1:
+                return -self.G.unsafe_offset(i)[] > Gmax1
             else:
-                return -self.G[unsafe_offset=i] > Gmax2
+                return -self.G.unsafe_offset(i)[] > Gmax2
         elif self.is_lower_bound(i):
-            if self.y[unsafe_offset=i]==1:
-                return self.G[unsafe_offset=i] > Gmax2
+            if self.y.unsafe_offset(i)[]==1:
+                return self.G.unsafe_offset(i)[] > Gmax2
             else:
-                return self.G[unsafe_offset=i] > Gmax1
+                return self.G.unsafe_offset(i)[] > Gmax1
         else:
             return False
 
@@ -717,20 +717,20 @@ struct Solver:
 
         # find maximal violating pair first
         for i in range(self.active_size):
-            if self.y[unsafe_offset=i]==1:
+            if self.y.unsafe_offset(i)[]==1:
                 if not self.is_upper_bound(i):
-                    if -self.G[unsafe_offset=i] >= Gmax1:
-                        Gmax1 = -self.G[unsafe_offset=i]
+                    if -self.G.unsafe_offset(i)[] >= Gmax1:
+                        Gmax1 = -self.G.unsafe_offset(i)[]
                 if not self.is_lower_bound(i):
-                    if self.G[unsafe_offset=i] >= Gmax2:
-                        Gmax2 = self.G[unsafe_offset=i]
+                    if self.G.unsafe_offset(i)[] >= Gmax2:
+                        Gmax2 = self.G.unsafe_offset(i)[]
             else:
                 if not self.is_upper_bound(i):
-                    if -self.G[unsafe_offset=i] >= Gmax2:
-                        Gmax2 = -self.G[unsafe_offset=i]
+                    if -self.G.unsafe_offset(i)[] >= Gmax2:
+                        Gmax2 = -self.G.unsafe_offset(i)[]
                 if not self.is_lower_bound(i):
-                    if self.G[unsafe_offset=i] >= Gmax1:
-                        Gmax1 = self.G[unsafe_offset=i]
+                    if self.G.unsafe_offset(i)[] >= Gmax1:
+                        Gmax1 = self.G.unsafe_offset(i)[]
 
         if self.unshrink == False and Gmax1 + Gmax2 <= self.eps*10:
             self.unshrink = True
@@ -755,15 +755,15 @@ struct Solver:
         var lb = -math.inf[DType.float64]()
         var sum_free = 0.0
         for i in range(self.active_size):
-            var yG = self.y[unsafe_offset=i].cast[DType.float64]()*self.G[unsafe_offset=i]
+            var yG = self.y.unsafe_offset(i)[].cast[DType.float64]()*self.G.unsafe_offset(i)[]
 
             if self.is_upper_bound(i):
-                if self.y[unsafe_offset=i]==-1:
+                if self.y.unsafe_offset(i)[]==-1:
                     ub = min(ub,yG)
                 else:
                     lb = max(lb,yG)
             elif self.is_lower_bound(i):
-                if self.y[unsafe_offset=i]==1:
+                if self.y.unsafe_offset(i)[]==1:
                     ub = min(ub,yG)
                 else:
                     lb = max(lb,yG)
@@ -823,32 +823,32 @@ struct Solver_NU:
         self.unshrink = False
 
     def get_C(self, i: Int) -> Float64:
-        return self.Cp if self.y[unsafe_offset=i] > 0 else self.Cn
+        return self.Cp if self.y.unsafe_offset(i)[] > 0 else self.Cn
 
     def update_alpha_status(self, i: Int):
-        if self.alpha[unsafe_offset=i] >= self.get_C(i):
-            self.alpha_status[unsafe_offset=i] = self.UPPER_BOUND
-        elif self.alpha[unsafe_offset=i] <= 0:
-            self.alpha_status[unsafe_offset=i] = self.LOWER_BOUND
+        if self.alpha.unsafe_offset(i)[] >= self.get_C(i):
+            self.alpha_status.unsafe_offset(i)[] = self.UPPER_BOUND
+        elif self.alpha.unsafe_offset(i)[] <= 0:
+            self.alpha_status.unsafe_offset(i)[] = self.LOWER_BOUND
         else:
-            self.alpha_status[unsafe_offset=i] = self.FREE
+            self.alpha_status.unsafe_offset(i)[] = self.FREE
 
     def is_upper_bound(self, i: Int) -> Bool:
-        return self.alpha_status[unsafe_offset=i] == self.UPPER_BOUND
+        return self.alpha_status.unsafe_offset(i)[] == self.UPPER_BOUND
     def is_lower_bound(self, i: Int) -> Bool:
-        return self.alpha_status[unsafe_offset=i] == self.LOWER_BOUND
+        return self.alpha_status.unsafe_offset(i)[] == self.LOWER_BOUND
     def is_free(self, i: Int) -> Bool:
-        return self.alpha_status[unsafe_offset=i] == self.FREE
+        return self.alpha_status.unsafe_offset(i)[] == self.FREE
 
     def swap_index[QM: QMatrix](self, mut Q: QM, i: Int, j: Int):
         Q.swap_index(i,j)
-        swap(self.y[unsafe_offset=i], self.y[unsafe_offset=j])
-        swap(self.G[unsafe_offset=i], self.G[unsafe_offset=j])
-        swap(self.alpha_status[unsafe_offset=i], self.alpha_status[unsafe_offset=j])
-        swap(self.alpha[unsafe_offset=i], self.alpha[unsafe_offset=j])
-        swap(self.p[unsafe_offset=i], self.p[unsafe_offset=j])
-        swap(self.active_set[unsafe_offset=i], self.active_set[unsafe_offset=j])
-        swap(self.G_bar[unsafe_offset=i], self.G_bar[unsafe_offset=j])
+        swap(self.y.unsafe_offset(i)[], self.y.unsafe_offset(j)[])
+        swap(self.G.unsafe_offset(i)[], self.G.unsafe_offset(j)[])
+        swap(self.alpha_status.unsafe_offset(i)[], self.alpha_status.unsafe_offset(j)[])
+        swap(self.alpha.unsafe_offset(i)[], self.alpha.unsafe_offset(j)[])
+        swap(self.p.unsafe_offset(i)[], self.p.unsafe_offset(j)[])
+        swap(self.active_set.unsafe_offset(i)[], self.active_set.unsafe_offset(j)[])
+        swap(self.G_bar.unsafe_offset(i)[], self.G_bar.unsafe_offset(j)[])
 
     def reconstruct_gradient[QM: QMatrix](self, mut Q: QM):
         # reconstruct inactive elements of G from G_bar and free variables
@@ -859,7 +859,7 @@ struct Solver_NU:
         var nr_free = 0
 
         for j in range(self.active_size, self.l):
-            self.G[unsafe_offset=j] = self.G_bar[unsafe_offset=j] + self.p[unsafe_offset=j]
+            self.G.unsafe_offset(j)[] = self.G_bar.unsafe_offset(j)[] + self.p.unsafe_offset(j)[]
 
         for j in range(self.active_size):
             if self.is_free(j):
@@ -873,14 +873,14 @@ struct Solver_NU:
                 var Q_i = Q.get_Q(i,self.active_size)
                 for j in range(self.active_size):
                     if self.is_free(j):
-                        self.G[unsafe_offset=i] += self.alpha[unsafe_offset=j] * Q_i[unsafe_offset=j].cast[DType.float64]()
+                        self.G.unsafe_offset(i)[] += self.alpha.unsafe_offset(j)[] * Q_i.unsafe_offset(j)[].cast[DType.float64]()
         else:
             for i in range(self.active_size):
                 if self.is_free(i):
                     var Q_i = Q.get_Q(i,self.l)
-                    var alpha_i = self.alpha[unsafe_offset=i]
+                    var alpha_i = self.alpha.unsafe_offset(i)[]
                     for j in range(self.active_size, self.l):
-                        self.G[unsafe_offset=j] += alpha_i * Q_i[unsafe_offset=j].cast[DType.float64]()
+                        self.G.unsafe_offset(j)[] += alpha_i * Q_i.unsafe_offset(j)[].cast[DType.float64]()
 
     def Solve[QM: QMatrix](mut self, l: Int, mut Q: QM, p_: Optional[Pointer[Float64, MutUntrackedOrigin]], y_: Optional[Pointer[Int8, MutUntrackedOrigin]],
                 alpha_: Pointer[Float64, MutUntrackedOrigin], Cp: Float64, Cn: Float64, eps: Float64, si: SolutionInfo, shrinking: Int):
@@ -903,12 +903,12 @@ struct Solver_NU:
         # initialize alpha_status
         self.alpha_status = alloc(Layout[Int8](length=self.l)).unsafe_leak()
         for i in range(self.l):
-            if self.alpha[unsafe_offset=i] >= (self.Cp if self.y[unsafe_offset=i] > 0 else self.Cn):
-                self.alpha_status[unsafe_offset=i] = self.UPPER_BOUND
-            elif self.alpha[unsafe_offset=i] <= 0:
-                self.alpha_status[unsafe_offset=i] = self.LOWER_BOUND
+            if self.alpha.unsafe_offset(i)[] >= (self.Cp if self.y.unsafe_offset(i)[] > 0 else self.Cn):
+                self.alpha_status.unsafe_offset(i)[] = self.UPPER_BOUND
+            elif self.alpha.unsafe_offset(i)[] <= 0:
+                self.alpha_status.unsafe_offset(i)[] = self.LOWER_BOUND
             else:
-                self.alpha_status[unsafe_offset=i] = self.FREE
+                self.alpha_status.unsafe_offset(i)[] = self.FREE
 
         # initialize active set (for shrinking)
         try:
@@ -916,7 +916,7 @@ struct Solver_NU:
         except:
             self.active_set = alloc(Layout[Int](length=self.l)).unsafe_leak()
             for i in range(self.l):
-                self.active_set[unsafe_offset=i] = i
+                self.active_set.unsafe_offset(i)[] = i
         self.active_size = self.l
 
         # initialize gradient
@@ -928,12 +928,12 @@ struct Solver_NU:
         for i in range(self.l):
             if not self.is_lower_bound(i):
                 var Q_i = Q.get_Q(i,self.l)
-                var alpha_i = self.alpha[unsafe_offset=i]
+                var alpha_i = self.alpha.unsafe_offset(i)[]
                 for j in range(self.l):
-                    self.G[unsafe_offset=j] += alpha_i*Q_i[unsafe_offset=j].cast[DType.float64]()
+                    self.G.unsafe_offset(j)[] += alpha_i*Q_i.unsafe_offset(j)[].cast[DType.float64]()
                 if self.is_upper_bound(i):
                     for j in range(self.l):
-                        self.G_bar[unsafe_offset=j] += self.get_C(i) * Q_i[unsafe_offset=j].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(j)[] += self.get_C(i) * Q_i.unsafe_offset(j)[].cast[DType.float64]()
 
         # optimization step
 
@@ -971,67 +971,67 @@ struct Solver_NU:
             var C_i = self.get_C(i)
             var C_j = self.get_C(j)
 
-            var old_alpha_i = self.alpha[unsafe_offset=i]
-            var old_alpha_j = self.alpha[unsafe_offset=j]
+            var old_alpha_i = self.alpha.unsafe_offset(i)[]
+            var old_alpha_j = self.alpha.unsafe_offset(j)[]
 
-            if self.y[unsafe_offset=i]!=self.y[unsafe_offset=j]:
-                var quad_coef = self.QD[unsafe_offset=i]+self.QD[unsafe_offset=j]+2*Q_i[unsafe_offset=j].cast[DType.float64]()
+            if self.y.unsafe_offset(i)[]!=self.y.unsafe_offset(j)[]:
+                var quad_coef = self.QD.unsafe_offset(i)[]+self.QD.unsafe_offset(j)[]+2*Q_i.unsafe_offset(j)[].cast[DType.float64]()
                 if quad_coef <= 0:
                     quad_coef = TAU
-                var delta = (-self.G[unsafe_offset=i]-self.G[unsafe_offset=j])/quad_coef
-                var diff = self.alpha[unsafe_offset=i] - self.alpha[unsafe_offset=j]
-                self.alpha[unsafe_offset=i] += delta
-                self.alpha[unsafe_offset=j] += delta
+                var delta = (-self.G.unsafe_offset(i)[]-self.G.unsafe_offset(j)[])/quad_coef
+                var diff = self.alpha.unsafe_offset(i)[] - self.alpha.unsafe_offset(j)[]
+                self.alpha.unsafe_offset(i)[] += delta
+                self.alpha.unsafe_offset(j)[] += delta
 
                 if(diff > 0):
-                    if self.alpha[unsafe_offset=j] < 0:
-                        self.alpha[unsafe_offset=j] = 0
-                        self.alpha[unsafe_offset=i] = diff
+                    if self.alpha.unsafe_offset(j)[] < 0:
+                        self.alpha.unsafe_offset(j)[] = 0
+                        self.alpha.unsafe_offset(i)[] = diff
                 else:
-                    if self.alpha[unsafe_offset=i] < 0:
-                        self.alpha[unsafe_offset=i] = 0
-                        self.alpha[unsafe_offset=j] = -diff
+                    if self.alpha.unsafe_offset(i)[] < 0:
+                        self.alpha.unsafe_offset(i)[] = 0
+                        self.alpha.unsafe_offset(j)[] = -diff
                 if diff > C_i - C_j:
-                    if self.alpha[unsafe_offset=i] > C_i:
-                        self.alpha[unsafe_offset=i] = C_i
-                        self.alpha[unsafe_offset=j] = C_i - diff
+                    if self.alpha.unsafe_offset(i)[] > C_i:
+                        self.alpha.unsafe_offset(i)[] = C_i
+                        self.alpha.unsafe_offset(j)[] = C_i - diff
                 else:
-                    if self.alpha[unsafe_offset=j] > C_j:
-                        self.alpha[unsafe_offset=j] = C_j
-                        self.alpha[unsafe_offset=i] = C_j + diff
+                    if self.alpha.unsafe_offset(j)[] > C_j:
+                        self.alpha.unsafe_offset(j)[] = C_j
+                        self.alpha.unsafe_offset(i)[] = C_j + diff
             else:
-                var quad_coef = self.QD[unsafe_offset=i]+self.QD[unsafe_offset=j]-2*Q_i[unsafe_offset=j].cast[DType.float64]()
+                var quad_coef = self.QD.unsafe_offset(i)[]+self.QD.unsafe_offset(j)[]-2*Q_i.unsafe_offset(j)[].cast[DType.float64]()
                 if quad_coef <= 0:
                     quad_coef = TAU
-                var delta = (self.G[unsafe_offset=i]-self.G[unsafe_offset=j])/quad_coef
-                var sum = self.alpha[unsafe_offset=i] + self.alpha[unsafe_offset=j]
-                self.alpha[unsafe_offset=i] -= delta
-                self.alpha[unsafe_offset=j] += delta
+                var delta = (self.G.unsafe_offset(i)[]-self.G.unsafe_offset(j)[])/quad_coef
+                var sum = self.alpha.unsafe_offset(i)[] + self.alpha.unsafe_offset(j)[]
+                self.alpha.unsafe_offset(i)[] -= delta
+                self.alpha.unsafe_offset(j)[] += delta
 
                 if sum > C_i:
-                    if self.alpha[unsafe_offset=i] > C_i:
-                        self.alpha[unsafe_offset=i] = C_i
-                        self.alpha[unsafe_offset=j] = sum - C_i
+                    if self.alpha.unsafe_offset(i)[] > C_i:
+                        self.alpha.unsafe_offset(i)[] = C_i
+                        self.alpha.unsafe_offset(j)[] = sum - C_i
                 else:
-                    if self.alpha[unsafe_offset=j] < 0:
-                        self.alpha[unsafe_offset=j] = 0
-                        self.alpha[unsafe_offset=i] = sum
+                    if self.alpha.unsafe_offset(j)[] < 0:
+                        self.alpha.unsafe_offset(j)[] = 0
+                        self.alpha.unsafe_offset(i)[] = sum
                 if sum > C_j:
-                    if self.alpha[unsafe_offset=j] > C_j:
-                        self.alpha[unsafe_offset=j] = C_j
-                        self.alpha[unsafe_offset=i] = sum - C_j
+                    if self.alpha.unsafe_offset(j)[] > C_j:
+                        self.alpha.unsafe_offset(j)[] = C_j
+                        self.alpha.unsafe_offset(i)[] = sum - C_j
                 else:
-                    if self.alpha[unsafe_offset=i] < 0:
-                        self.alpha[unsafe_offset=i] = 0
-                        self.alpha[unsafe_offset=j] = sum
+                    if self.alpha.unsafe_offset(i)[] < 0:
+                        self.alpha.unsafe_offset(i)[] = 0
+                        self.alpha.unsafe_offset(j)[] = sum
 
             # update G
 
-            var delta_alpha_i = self.alpha[unsafe_offset=i] - old_alpha_i
-            var delta_alpha_j = self.alpha[unsafe_offset=j] - old_alpha_j
+            var delta_alpha_i = self.alpha.unsafe_offset(i)[] - old_alpha_i
+            var delta_alpha_j = self.alpha.unsafe_offset(j)[] - old_alpha_j
 
             for k in range(self.active_size):
-                self.G[unsafe_offset=k] += Q_i[unsafe_offset=k].cast[DType.float64]()*delta_alpha_i + Q_j[unsafe_offset=k].cast[DType.float64]()*delta_alpha_j
+                self.G.unsafe_offset(k)[] += Q_i.unsafe_offset(k)[].cast[DType.float64]()*delta_alpha_i + Q_j.unsafe_offset(k)[].cast[DType.float64]()*delta_alpha_j
 
             # update alpha_status and G_bar
 
@@ -1043,19 +1043,19 @@ struct Solver_NU:
                 Q_i = Q.get_Q(i,self.l)
                 if ui:
                     for k in range(self.l):
-                        self.G_bar[unsafe_offset=k] -= C_i * Q_i[unsafe_offset=k].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(k)[] -= C_i * Q_i.unsafe_offset(k)[].cast[DType.float64]()
                 else:
                     for k in range(self.l):
-                        self.G_bar[unsafe_offset=k] += C_i * Q_i[unsafe_offset=k].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(k)[] += C_i * Q_i.unsafe_offset(k)[].cast[DType.float64]()
 
             if uj != self.is_upper_bound(j):
                 Q_j = Q.get_Q(j,self.l)
                 if uj:
                     for k in range(self.l):
-                        self.G_bar[unsafe_offset=k] -= C_j * Q_j[unsafe_offset=k].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(k)[] -= C_j * Q_j.unsafe_offset(k)[].cast[DType.float64]()
                 else:
                     for k in range(self.l):
-                        self.G_bar[unsafe_offset=k] += C_j * Q_j[unsafe_offset=k].cast[DType.float64]()
+                        self.G_bar.unsafe_offset(k)[] += C_j * Q_j.unsafe_offset(k)[].cast[DType.float64]()
 
         if iter >= max_iter:
             if(self.active_size < self.l):
@@ -1071,14 +1071,14 @@ struct Solver_NU:
         # calculate objective value
         var v = 0.0
         for i in range(self.l):
-            v += self.alpha[unsafe_offset=i] * (self.G[unsafe_offset=i] + self.p[unsafe_offset=i])
+            v += self.alpha.unsafe_offset(i)[] * (self.G.unsafe_offset(i)[] + self.p.unsafe_offset(i)[])
 
         self.si.obj = v/2
 
         # put back the solution
 
         for i in range(self.l):
-            alpha_[unsafe_offset=self.active_set[unsafe_offset=i]] = self.alpha[unsafe_offset=i]
+            alpha_.unsafe_offset(self.active_set.unsafe_offset(i)[])[] = self.alpha.unsafe_offset(i)[]
 
         # juggle everything back
 
@@ -1119,15 +1119,15 @@ struct Solver_NU:
         var obj_diff_min = math.inf[DType.float64]()
 
         for t in range(self.active_size):
-            if self.y[unsafe_offset=t]== 1:
+            if self.y.unsafe_offset(t)[]== 1:
                 if not self.is_upper_bound(t):
-                    if -self.G[unsafe_offset=t] >= Gmaxp:
-                        Gmaxp = -self.G[unsafe_offset=t]
+                    if -self.G.unsafe_offset(t)[] >= Gmaxp:
+                        Gmaxp = -self.G.unsafe_offset(t)[]
                         Gmaxp_idx = t
             else:
                 if not self.is_lower_bound(t):
-                    if self.G[unsafe_offset=t] >= Gmaxn:
-                        Gmaxn = self.G[unsafe_offset=t]
+                    if self.G.unsafe_offset(t)[] >= Gmaxn:
+                        Gmaxn = self.G.unsafe_offset(t)[]
                         Gmaxn_idx = t
 
         var i_p = Gmaxp_idx
@@ -1140,14 +1140,14 @@ struct Solver_NU:
             Q_in = Q.get_Q(i_n,self.active_size)
 
         for j in range(self.active_size):
-            if self.y[unsafe_offset=j]==1:
+            if self.y.unsafe_offset(j)[]==1:
                 if not self.is_lower_bound(j):
-                    var grad_diff=Gmaxp+self.G[unsafe_offset=j]
-                    if self.G[unsafe_offset=j] >= Gmaxp2:
-                        Gmaxp2 = self.G[unsafe_offset=j]
+                    var grad_diff=Gmaxp+self.G.unsafe_offset(j)[]
+                    if self.G.unsafe_offset(j)[] >= Gmaxp2:
+                        Gmaxp2 = self.G.unsafe_offset(j)[]
                     if grad_diff > 0:
                         var obj_diff: Float64
-                        var quad_coef = self.QD[unsafe_offset=i_p]+self.QD[unsafe_offset=j]-2.0*Q_ip[unsafe_offset=j].cast[DType.float64]()
+                        var quad_coef = self.QD.unsafe_offset(i_p)[]+self.QD.unsafe_offset(j)[]-2.0*Q_ip.unsafe_offset(j)[].cast[DType.float64]()
                         if quad_coef > 0:
                             obj_diff = -(grad_diff*grad_diff)/quad_coef
                         else:
@@ -1158,12 +1158,12 @@ struct Solver_NU:
                             obj_diff_min = obj_diff
             else:
                 if not self.is_upper_bound(j):
-                    var grad_diff= Gmaxn-self.G[unsafe_offset=j]
-                    if -self.G[unsafe_offset=j] >= Gmaxn2:
-                        Gmaxn2 = -self.G[unsafe_offset=j]
+                    var grad_diff= Gmaxn-self.G.unsafe_offset(j)[]
+                    if -self.G.unsafe_offset(j)[] >= Gmaxn2:
+                        Gmaxn2 = -self.G.unsafe_offset(j)[]
                     if grad_diff > 0:
                         var obj_diff: Float64
-                        var quad_coef = self.QD[unsafe_offset=i_n]+self.QD[unsafe_offset=j]+2.0*Q_in[unsafe_offset=j].cast[DType.float64]()
+                        var quad_coef = self.QD.unsafe_offset(i_n)[]+self.QD.unsafe_offset(j)[]+2.0*Q_in.unsafe_offset(j)[].cast[DType.float64]()
                         if quad_coef > 0:
                             obj_diff = -(grad_diff*grad_diff)/quad_coef
                         else:
@@ -1176,7 +1176,7 @@ struct Solver_NU:
         if max(Gmaxp + Gmaxp2, Gmaxn + Gmaxn2) < self.eps or Gmin_idx == -1:
             return 1
 
-        if self.y[unsafe_offset=Gmin_idx] == 1:
+        if self.y.unsafe_offset(Gmin_idx)[] == 1:
             out_i = Gmaxp_idx
         else:
             out_i = Gmaxn_idx
@@ -1185,15 +1185,15 @@ struct Solver_NU:
 
     def be_shrunk(self, i: Int, Gmax1: Float64, Gmax2: Float64, Gmax3: Float64, Gmax4: Float64) -> Bool:
         if self.is_upper_bound(i):
-            if self.y[unsafe_offset=i]==1:
-                return -self.G[unsafe_offset=i] > Gmax1
+            if self.y.unsafe_offset(i)[]==1:
+                return -self.G.unsafe_offset(i)[] > Gmax1
             else:
-                return -self.G[unsafe_offset=i] > Gmax4
+                return -self.G.unsafe_offset(i)[] > Gmax4
         elif self.is_lower_bound(i):
-            if self.y[unsafe_offset=i]==1:
-                return self.G[unsafe_offset=i] > Gmax2
+            if self.y.unsafe_offset(i)[]==1:
+                return self.G.unsafe_offset(i)[] > Gmax2
             else:
-                return self.G[unsafe_offset=i] > Gmax3
+                return self.G.unsafe_offset(i)[] > Gmax3
         else:
             return False
 
@@ -1206,19 +1206,19 @@ struct Solver_NU:
         # find maximal violating pair first
         for i in range(self.active_size):
             if not self.is_upper_bound(i):
-                if self.y[unsafe_offset=i]==1:
-                    if -self.G[unsafe_offset=i] > Gmax1:
-                        Gmax1 = -self.G[unsafe_offset=i]
+                if self.y.unsafe_offset(i)[]==1:
+                    if -self.G.unsafe_offset(i)[] > Gmax1:
+                        Gmax1 = -self.G.unsafe_offset(i)[]
                 else:
-                    if -self.G[unsafe_offset=i] > Gmax4:
-                        Gmax4 = -self.G[unsafe_offset=i]
+                    if -self.G.unsafe_offset(i)[] > Gmax4:
+                        Gmax4 = -self.G.unsafe_offset(i)[]
             if not self.is_lower_bound(i):
-                if self.y[unsafe_offset=i]==1:
-                    if self.G[unsafe_offset=i] > Gmax2:
-                        Gmax2 = self.G[unsafe_offset=i]
+                if self.y.unsafe_offset(i)[]==1:
+                    if self.G.unsafe_offset(i)[] > Gmax2:
+                        Gmax2 = self.G.unsafe_offset(i)[]
                 else:
-                    if self.G[unsafe_offset=i] > Gmax3:
-                        Gmax3 = self.G[unsafe_offset=i]
+                    if self.G.unsafe_offset(i)[] > Gmax3:
+                        Gmax3 = self.G.unsafe_offset(i)[]
 
         if self.unshrink == False and max(Gmax1+Gmax2,Gmax3+Gmax4) <= self.eps*10:
             self.unshrink = True
@@ -1247,22 +1247,22 @@ struct Solver_NU:
         var sum_free2 = 0.0
 
         for i in range(self.active_size):
-            if self.y[unsafe_offset=i]==1:
+            if self.y.unsafe_offset(i)[]==1:
                 if self.is_upper_bound(i):
-                    lb1 = max(lb1,self.G[unsafe_offset=i])
+                    lb1 = max(lb1,self.G.unsafe_offset(i)[])
                 elif self.is_lower_bound(i):
-                    ub1 = min(ub1,self.G[unsafe_offset=i])
+                    ub1 = min(ub1,self.G.unsafe_offset(i)[])
                 else:
                     nr_free1 += 1
-                    sum_free1 += self.G[unsafe_offset=i]
+                    sum_free1 += self.G.unsafe_offset(i)[]
             else:
                 if self.is_upper_bound(i):
-                    lb2 = max(lb2,self.G[unsafe_offset=i])
+                    lb2 = max(lb2,self.G.unsafe_offset(i)[])
                 elif self.is_lower_bound(i):
-                    ub2 = min(ub2,self.G[unsafe_offset=i])
+                    ub2 = min(ub2,self.G.unsafe_offset(i)[])
                 else:
                     nr_free2 += 1
-                    sum_free2 += self.G[unsafe_offset=i]
+                    sum_free2 += self.G.unsafe_offset(i)[]
 
         var r1: Float64
         var r2: Float64
@@ -1301,7 +1301,7 @@ struct SVC_Q(QMatrix):
         if param.kernel_type == svm_parameter.RBF:
             x_square = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
             for i in range(prob.l):
-                x_square[unsafe_offset=i] = dot(x[unsafe_offset=i], x[unsafe_offset=i])
+                x_square.unsafe_offset(i)[] = dot(x.unsafe_offset(i)[], x.unsafe_offset(i)[])
         else:
             x_square = Pointer[Float64, MutUntrackedOrigin].unsafe_dangling()
 
@@ -1327,14 +1327,14 @@ struct SVC_Q(QMatrix):
 
         self.QD = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
         for i in range(prob.l):
-            self.QD[unsafe_offset=i] = self.kernel_function(self._self, i,i)
+            self.QD.unsafe_offset(i)[] = self.kernel_function(self._self, i,i)
 
     def get_Q(mut self, i: Int, _len: Int) -> Pointer[Float32, MutUntrackedOrigin]:
         var data = Optional[Pointer[Float32, MutUntrackedOrigin]]()
         var start = self.cache.get_data(i, Pointer[Optional[Pointer[Float32, MutUntrackedOrigin]], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),_len)
         if start < _len:
             def p(j: Int) {imm}:
-                data.value()[unsafe_offset=j+start] = ((self.y[unsafe_offset=i]*self.y[unsafe_offset=j+start]).cast[DType.float64]()*self.kernel_function(self._self, i,j+start)).cast[DType.float32]()
+                data.value().unsafe_offset(j+start)[] = ((self.y.unsafe_offset(i)[]*self.y.unsafe_offset(j+start)[]).cast[DType.float64]()*self.kernel_function(self._self, i,j+start)).cast[DType.float32]()
             parallelize(p, _len - start)
         return data.value()
 
@@ -1344,12 +1344,12 @@ struct SVC_Q(QMatrix):
     def swap_index(mut self, i: Int, j: Int):
         self.cache.swap_index(i,j)
 
-        swap(self._self.x[unsafe_offset=i],self._self.x[unsafe_offset=j])
+        swap(self._self.x.unsafe_offset(i)[],self._self.x.unsafe_offset(j)[])
         if self._self.kernel_type == svm_parameter.RBF:
-            swap(self._self.x_square[unsafe_offset=i],self._self.x_square[unsafe_offset=j])
+            swap(self._self.x_square.unsafe_offset(i)[],self._self.x_square.unsafe_offset(j)[])
 
-        swap(self.y[unsafe_offset=i],self.y[unsafe_offset=j])
-        swap(self.QD[unsafe_offset=i],self.QD[unsafe_offset=j])
+        swap(self.y.unsafe_offset(i)[],self.y.unsafe_offset(j)[])
+        swap(self.QD.unsafe_offset(i)[],self.QD.unsafe_offset(j)[])
 
     def __deinit__(deinit self):
         self._self.x.unsafe_free()
@@ -1377,7 +1377,7 @@ struct ONE_CLASS_Q(QMatrix):
         if param.kernel_type == svm_parameter.RBF:
             x_square = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
             for i in range(prob.l):
-                x_square[unsafe_offset=i] = dot(x[unsafe_offset=i], x[unsafe_offset=i])
+                x_square.unsafe_offset(i)[] = dot(x.unsafe_offset(i)[], x.unsafe_offset(i)[])
         else:
             x_square = Pointer[Float64, MutUntrackedOrigin].unsafe_dangling()
 
@@ -1400,14 +1400,14 @@ struct ONE_CLASS_Q(QMatrix):
 
         self.QD = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
         for i in range(prob.l):
-            self.QD[unsafe_offset=i] = self.kernel_function(self._self, i,i)
+            self.QD.unsafe_offset(i)[] = self.kernel_function(self._self, i,i)
 
     def get_Q(mut self, i: Int, _len: Int) -> Pointer[Float32, MutUntrackedOrigin]:
         var data = Optional[Pointer[Float32, MutUntrackedOrigin]]()
         var start = self.cache.get_data(i, Pointer[Optional[Pointer[Float32, MutUntrackedOrigin]], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),_len)
         if start < _len:
             for j in range(start, _len):
-                data.value()[unsafe_offset=j] = self.kernel_function(self._self, i,j).cast[DType.float32]()
+                data.value().unsafe_offset(j)[] = self.kernel_function(self._self, i,j).cast[DType.float32]()
         return data.value()
 
     def get_QD(self) -> Pointer[Float64, MutUntrackedOrigin]:
@@ -1416,11 +1416,11 @@ struct ONE_CLASS_Q(QMatrix):
     def swap_index(mut self, i: Int, j: Int):
         self.cache.swap_index(i,j)
 
-        swap(self._self.x[unsafe_offset=i],self._self.x[unsafe_offset=j])
+        swap(self._self.x.unsafe_offset(i)[],self._self.x.unsafe_offset(j)[])
         if self._self.kernel_type == svm_parameter.RBF:
-            swap(self._self.x_square[unsafe_offset=i],self._self.x_square[unsafe_offset=j])
+            swap(self._self.x_square.unsafe_offset(i)[],self._self.x_square.unsafe_offset(j)[])
 
-        swap(self.QD[unsafe_offset=i],self.QD[unsafe_offset=j])
+        swap(self.QD.unsafe_offset(i)[],self.QD.unsafe_offset(j)[])
 
     def __deinit__(deinit self):
         self._self.x.unsafe_free()
@@ -1452,7 +1452,7 @@ struct SVR_Q(QMatrix):
         if param.kernel_type == svm_parameter.RBF:
             x_square = alloc(Layout[Float64](length=prob.l)).unsafe_leak()
             for i in range(prob.l):
-                x_square[unsafe_offset=i] = dot(x[unsafe_offset=i], x[unsafe_offset=i])
+                x_square.unsafe_offset(i)[] = dot(x.unsafe_offset(i)[], x.unsafe_offset(i)[])
         else:
             x_square = Pointer[Float64, MutUntrackedOrigin].unsafe_dangling()
 
@@ -1477,33 +1477,33 @@ struct SVR_Q(QMatrix):
         self.sign = alloc(Layout[Int8](length=2*self.l)).unsafe_leak()
         self.index = alloc(Layout[Int](length=2*self.l)).unsafe_leak()
         for k in range(self.l):
-            self.sign[unsafe_offset=k] = 1
-            self.sign[unsafe_offset=k+self.l] = -1
-            self.index[unsafe_offset=k] = k
-            self.index[unsafe_offset=k+self.l] = k
-            self.QD[unsafe_offset=k] = self.kernel_function(self._self, k,k)
-            self.QD[unsafe_offset=k+self.l] = self.QD[unsafe_offset=k]
+            self.sign.unsafe_offset(k)[] = 1
+            self.sign.unsafe_offset(k+self.l)[] = -1
+            self.index.unsafe_offset(k)[] = k
+            self.index.unsafe_offset(k+self.l)[] = k
+            self.QD.unsafe_offset(k)[] = self.kernel_function(self._self, k,k)
+            self.QD.unsafe_offset(k+self.l)[] = self.QD.unsafe_offset(k)[]
         self.buffer: Array[Optional[Pointer[Float32, MutUntrackedOrigin]], 2] = [alloc(Layout[Float32](length=2*self.l)).unsafe_leak(), alloc(Layout[Float32](length=2*self.l)).unsafe_leak()]
         self.next_buffer = 0
 
     def swap_index(self, i: Int, j: Int):
-        swap(self.sign[unsafe_offset=i],self.sign[unsafe_offset=j])
-        swap(self.index[unsafe_offset=i],self.index[unsafe_offset=j])
-        swap(self.QD[unsafe_offset=i],self.QD[unsafe_offset=j])
+        swap(self.sign.unsafe_offset(i)[],self.sign.unsafe_offset(j)[])
+        swap(self.index.unsafe_offset(i)[],self.index.unsafe_offset(j)[])
+        swap(self.QD.unsafe_offset(i)[],self.QD.unsafe_offset(j)[])
 
     def get_Q(mut self, i: Int, _len: Int) -> Pointer[Float32, MutUntrackedOrigin]:
         var data = Optional[Pointer[Float32, MutUntrackedOrigin]]()
-        var real_i = self.index[unsafe_offset=i]
+        var real_i = self.index.unsafe_offset(i)[]
         if self.cache.get_data(real_i, Pointer[Optional[Pointer[Float32, MutUntrackedOrigin]], MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=data))),self.l) < self.l:
             def p(j: Int) {imm}:
-                data.value()[unsafe_offset=j] = self.kernel_function(self._self, real_i,j).cast[DType.float32]()
+                data.value().unsafe_offset(j)[] = self.kernel_function(self._self, real_i,j).cast[DType.float32]()
             parallelize(p, self.l)
         # reorder and copy
         var buf = self.buffer[self.next_buffer]
         self.next_buffer = 1 - self.next_buffer
-        var si = self.sign[unsafe_offset=i]
+        var si = self.sign.unsafe_offset(i)[]
         for j in range(_len):
-            buf.value()[unsafe_offset=j] = si.cast[DType.float32]() * self.sign[unsafe_offset=j].cast[DType.float32]() * data.value()[unsafe_offset=self.index[unsafe_offset=j]]
+            buf.value().unsafe_offset(j)[] = si.cast[DType.float32]() * self.sign.unsafe_offset(j)[].cast[DType.float32]() * data.value().unsafe_offset(self.index.unsafe_offset(j)[])[]
         return buf.value()
 
     def get_QD(self) -> Pointer[Float64, MutUntrackedOrigin]:
@@ -1534,11 +1534,11 @@ def solve_c_svc(
 
     unsafe_memset_zero(alpha, l)
     for i in range(l):
-        minus_ones[unsafe_offset=i] = -1
-        if prob.y[unsafe_offset=i] > 0:
-            y[unsafe_offset=i] = 1
+        minus_ones.unsafe_offset(i)[] = -1
+        if prob.y.unsafe_offset(i)[] > 0:
+            y.unsafe_offset(i)[] = 1
         else:
-            y[unsafe_offset=i] = -1
+            y.unsafe_offset(i)[] = -1
 
     var s = Solver()
     var q = SVC_Q(prob,param,y)
@@ -1547,10 +1547,10 @@ def solve_c_svc(
 
     var sum_alpha=0.0
     for i in range(l):
-        sum_alpha += alpha[unsafe_offset=i]
+        sum_alpha += alpha.unsafe_offset(i)[]
 
     for i in range(l):
-        alpha[unsafe_offset=i] *= y[unsafe_offset=i].cast[DType.float64]()
+        alpha.unsafe_offset(i)[] *= y.unsafe_offset(i)[].cast[DType.float64]()
 
     minus_ones.unsafe_free()
     y.unsafe_free()
@@ -1564,21 +1564,21 @@ def solve_nu_svc(
     var y = alloc(Layout[Int8](length=l)).unsafe_leak()
 
     for i in range(l):
-        if prob.y[unsafe_offset=i]>0:
-            y[unsafe_offset=i] = 1
+        if prob.y.unsafe_offset(i)[]>0:
+            y.unsafe_offset(i)[] = 1
         else:
-            y[unsafe_offset=i] = -1
+            y.unsafe_offset(i)[] = -1
 
     var sum_pos = nu*Float64(l)/2
     var sum_neg = nu*Float64(l)/2
 
     for i in range(l):
-        if y[unsafe_offset=i] == 1:
-            alpha[unsafe_offset=i] = min(1.0,sum_pos)
-            sum_pos -= alpha[unsafe_offset=i]
+        if y.unsafe_offset(i)[] == 1:
+            alpha.unsafe_offset(i)[] = min(1.0,sum_pos)
+            sum_pos -= alpha.unsafe_offset(i)[]
         else:
-            alpha[unsafe_offset=i] = min(1.0,sum_neg)
-            sum_neg -= alpha[unsafe_offset=i]
+            alpha.unsafe_offset(i)[] = min(1.0,sum_neg)
+            sum_neg -= alpha.unsafe_offset(i)[]
 
     var zeros = alloc(Layout[Float64](length=l)).unsafe_leak()
     unsafe_memset_zero(zeros, l)
@@ -1590,7 +1590,7 @@ def solve_nu_svc(
     var r = si.r
 
     for i in range(l):
-        alpha[unsafe_offset=i] *= y[unsafe_offset=i].cast[DType.float64]()/r
+        alpha.unsafe_offset(i)[] *= y.unsafe_offset(i)[].cast[DType.float64]()/r
 
     si.rho /= r
     si.obj /= (r*r)
@@ -1610,9 +1610,9 @@ def solve_one_class(
     var n = Int(param.nu*Float64(prob.l))	# # of alpha's at upper bound
 
     for i in range(n):
-        alpha[unsafe_offset=i] = 1
+        alpha.unsafe_offset(i)[] = 1
     if n<prob.l:
-        alpha[unsafe_offset=n] = param.nu * Float64(prob.l) - Float64(n)
+        alpha.unsafe_offset(n)[] = param.nu * Float64(prob.l) - Float64(n)
     unsafe_memset_zero(alpha.unsafe_offset(n+1), l - (n+1))
 
     unsafe_memset_zero(zeros, l)
@@ -1635,13 +1635,13 @@ def solve_epsilon_svr(
     var y = alloc(Layout[Int8](length=2*l)).unsafe_leak()
 
     for i in range(l):
-        alpha2[unsafe_offset=i] = 0
-        linear_term[unsafe_offset=i] = param.p - prob.y[unsafe_offset=i]
-        y[unsafe_offset=i] = 1
+        alpha2.unsafe_offset(i)[] = 0
+        linear_term.unsafe_offset(i)[] = param.p - prob.y.unsafe_offset(i)[]
+        y.unsafe_offset(i)[] = 1
 
-        alpha2[unsafe_offset=i+l] = 0
-        linear_term[unsafe_offset=i+l] = param.p + prob.y[unsafe_offset=i]
-        y[unsafe_offset=i+l] = -1
+        alpha2.unsafe_offset(i+l)[] = 0
+        linear_term.unsafe_offset(i+l)[] = param.p + prob.y.unsafe_offset(i)[]
+        y.unsafe_offset(i+l)[] = -1
 
     var s = Solver()
     var q = SVR_Q(prob,param)
@@ -1650,8 +1650,8 @@ def solve_epsilon_svr(
 
     var sum_alpha = 0.0
     for i in range(l):
-        alpha[unsafe_offset=i] = alpha2[unsafe_offset=i] - alpha2[unsafe_offset=i+l]
-        sum_alpha += abs(alpha[unsafe_offset=i])
+        alpha.unsafe_offset(i)[] = alpha2.unsafe_offset(i)[] - alpha2.unsafe_offset(i+l)[]
+        sum_alpha += abs(alpha.unsafe_offset(i)[])
 
     alpha2.unsafe_free()
     linear_term.unsafe_free()
@@ -1668,14 +1668,14 @@ def solve_nu_svr(
 
     var sum = C * param.nu * Float64(l) / 2
     for i in range(l):
-        alpha2[unsafe_offset=i] = alpha2[unsafe_offset=i+l] = min(sum,C)
-        sum -= alpha2[unsafe_offset=i]
+        alpha2.unsafe_offset(i)[] = alpha2.unsafe_offset(i+l)[] = min(sum,C)
+        sum -= alpha2.unsafe_offset(i)[]
 
-        linear_term[unsafe_offset=i] = - prob.y[unsafe_offset=i]
-        y[unsafe_offset=i] = 1
+        linear_term.unsafe_offset(i)[] = - prob.y.unsafe_offset(i)[]
+        y.unsafe_offset(i)[] = 1
 
-        linear_term[unsafe_offset=i+l] = prob.y[unsafe_offset=i]
-        y[unsafe_offset=i+l] = -1
+        linear_term.unsafe_offset(i+l)[] = prob.y.unsafe_offset(i)[]
+        y.unsafe_offset(i+l)[] = -1
 
     var s = Solver_NU()
     var q = SVR_Q(prob,param)
@@ -1683,7 +1683,7 @@ def solve_nu_svr(
         alpha2, C, C, param.eps, si, param.shrinking)
 
     for i in range(l):
-        alpha[unsafe_offset=i] = alpha2[unsafe_offset=i] - alpha2[unsafe_offset=i+l]
+        alpha.unsafe_offset(i)[] = alpha2.unsafe_offset(i)[] - alpha2.unsafe_offset(i+l)[]
 
     alpha2.unsafe_free()
     linear_term.unsafe_free()
@@ -1718,13 +1718,13 @@ def svm_train_one(
     var nSV = 0
     var nBSV = 0
     for i in range(prob.l):
-        if abs(alpha[unsafe_offset=i]) > 0:
+        if abs(alpha.unsafe_offset(i)[]) > 0:
             nSV += 1
-            if prob.y[unsafe_offset=i] > 0:
-                if abs(alpha[unsafe_offset=i]) >= si.upper_bound_p:
+            if prob.y.unsafe_offset(i)[] > 0:
+                if abs(alpha.unsafe_offset(i)[]) >= si.upper_bound_p:
                     nBSV += 1
             else:
-                if abs(alpha[unsafe_offset=i]) >= si.upper_bound_n:
+                if abs(alpha.unsafe_offset(i)[]) >= si.upper_bound_n:
                     nBSV += 1
 
     return decision_function(alpha=alpha, rho=si.rho)
@@ -1737,7 +1737,7 @@ def sigmoid_train(
     var prior0 = 0.0
 
     for i in range(l):
-        if labels[unsafe_offset=i] > 0:
+        if labels.unsafe_offset(i)[] > 0:
             prior1 += 1
         else:
             prior0 += 1
@@ -1760,15 +1760,15 @@ def sigmoid_train(
     var fval = 0.0
 
     for i in range(l):
-        if (labels[unsafe_offset=i]>0):
-            t[unsafe_offset=i]=hiTarget
+        if (labels.unsafe_offset(i)[]>0):
+            t.unsafe_offset(i)[]=hiTarget
         else:
-            t[unsafe_offset=i]=loTarget
-        fApB = dec_values[unsafe_offset=i]*A+B
+            t.unsafe_offset(i)[]=loTarget
+        fApB = dec_values.unsafe_offset(i)[]*A+B
         if fApB>=0:
-            fval += t[unsafe_offset=i]*fApB + math.log(1+math.exp(-fApB))
+            fval += t.unsafe_offset(i)[]*fApB + math.log(1+math.exp(-fApB))
         else:
-            fval += (t[unsafe_offset=i] - 1)*fApB +math.log(1+math.exp(fApB))
+            fval += (t.unsafe_offset(i)[] - 1)*fApB +math.log(1+math.exp(fApB))
 
     iter = 0
     while iter<max_iter:
@@ -1777,7 +1777,7 @@ def sigmoid_train(
         h22=sigma
         h21=0.0; g1=0.0; g2=0.0
         for i in range(l):
-            fApB = dec_values[unsafe_offset=i]*A+B
+            fApB = dec_values.unsafe_offset(i)[]*A+B
             if (fApB >= 0):
                 p=math.exp(-fApB)/(1.0+math.exp(-fApB))
                 q=1.0/(1.0+math.exp(-fApB))
@@ -1786,11 +1786,11 @@ def sigmoid_train(
                 q=math.exp(fApB)/(1.0+math.exp(fApB))
 
             d2=p*q
-            h11+=dec_values[unsafe_offset=i]*dec_values[unsafe_offset=i]*d2
+            h11+=dec_values.unsafe_offset(i)[]*dec_values.unsafe_offset(i)[]*d2
             h22+=d2
-            h21+=dec_values[unsafe_offset=i]*d2
-            d1=t[unsafe_offset=i]-p
-            g1+=dec_values[unsafe_offset=i]*d1
+            h21+=dec_values.unsafe_offset(i)[]*d2
+            d1=t.unsafe_offset(i)[]-p
+            g1+=dec_values.unsafe_offset(i)[]*d1
             g2+=d1
 
             iter += 1
@@ -1814,11 +1814,11 @@ def sigmoid_train(
             # New function value
             newf = 0.0
             for i in range(l):
-                fApB = dec_values[unsafe_offset=i]*newA+newB
+                fApB = dec_values.unsafe_offset(i)[]*newA+newB
                 if fApB >= 0:
-                    newf += t[unsafe_offset=i]*fApB + math.log(1+math.exp(-fApB))
+                    newf += t.unsafe_offset(i)[]*fApB + math.log(1+math.exp(-fApB))
                 else:
-                    newf += (t[unsafe_offset=i] - 1)*fApB +math.log(1+math.exp(fApB))
+                    newf += (t.unsafe_offset(i)[] - 1)*fApB +math.log(1+math.exp(fApB))
 
             # Check sufficient decrease
             if newf<fval+0.0001*stepsize*gd:
@@ -1852,28 +1852,28 @@ def multiclass_probability(k: Int, r: Pointer[Pointer[Float64, MutUntrackedOrigi
     var eps=0.005/Float64(k)
 
     for t in range(k):
-        p[unsafe_offset=t]=1.0/Float64(k)  # Valid if k = 1
-        Q[unsafe_offset=t]=alloc(Layout[Float64](length=k)).unsafe_leak()
-        Q[unsafe_offset=t][unsafe_offset=t]=0
+        p.unsafe_offset(t)[]=1.0/Float64(k)  # Valid if k = 1
+        Q.unsafe_offset(t)[]=alloc(Layout[Float64](length=k)).unsafe_leak()
+        Q.unsafe_offset(t)[].unsafe_offset(t)[]=0
         for j in range(t):
-            Q[unsafe_offset=t][unsafe_offset=t]+=r[unsafe_offset=j][unsafe_offset=t]*r[unsafe_offset=j][unsafe_offset=t]
-            Q[unsafe_offset=t][unsafe_offset=j]=Q[unsafe_offset=j][unsafe_offset=t]
+            Q.unsafe_offset(t)[].unsafe_offset(t)[]+=r.unsafe_offset(j)[].unsafe_offset(t)[]*r.unsafe_offset(j)[].unsafe_offset(t)[]
+            Q.unsafe_offset(t)[].unsafe_offset(j)[]=Q.unsafe_offset(j)[].unsafe_offset(t)[]
         for j in range(t+1,k):
-            Q[unsafe_offset=t][unsafe_offset=t]+=r[unsafe_offset=j][unsafe_offset=t]*r[unsafe_offset=j][unsafe_offset=t]
-            Q[unsafe_offset=t][unsafe_offset=j]=-r[unsafe_offset=j][unsafe_offset=t]*r[unsafe_offset=t][unsafe_offset=j]
+            Q.unsafe_offset(t)[].unsafe_offset(t)[]+=r.unsafe_offset(j)[].unsafe_offset(t)[]*r.unsafe_offset(j)[].unsafe_offset(t)[]
+            Q.unsafe_offset(t)[].unsafe_offset(j)[]=-r.unsafe_offset(j)[].unsafe_offset(t)[]*r.unsafe_offset(t)[].unsafe_offset(j)[]
     var iter = 0
     while iter<max_iter:
         # stopping condition, recalculate QP,pQP for numerical accuracy
         pQp=0.0
         for t in range(k):
-            Qp[unsafe_offset=t]=0
+            Qp.unsafe_offset(t)[]=0
             for j in range(k):
-                Qp[unsafe_offset=t]+=Q[unsafe_offset=t][unsafe_offset=j]*p[unsafe_offset=j]
-            pQp+=p[unsafe_offset=t]*Qp[unsafe_offset=t]
+                Qp.unsafe_offset(t)[]+=Q.unsafe_offset(t)[].unsafe_offset(j)[]*p.unsafe_offset(j)[]
+            pQp+=p.unsafe_offset(t)[]*Qp.unsafe_offset(t)[]
 
         var max_error=0.0
         for t in range(k):
-            var error=abs(Qp[unsafe_offset=t]-pQp)
+            var error=abs(Qp.unsafe_offset(t)[]-pQp)
             if error>max_error:
                 max_error=error
 
@@ -1881,19 +1881,19 @@ def multiclass_probability(k: Int, r: Pointer[Pointer[Float64, MutUntrackedOrigi
             break
 
         for t in range(k):
-            var diff=(-Qp[unsafe_offset=t]+pQp)/Q[unsafe_offset=t][unsafe_offset=t]
-            p[unsafe_offset=t]+=diff
-            pQp=(pQp+diff*(diff*Q[unsafe_offset=t][unsafe_offset=t]+2*Qp[unsafe_offset=t]))/(1+diff)/(1+diff)
+            var diff=(-Qp.unsafe_offset(t)[]+pQp)/Q.unsafe_offset(t)[].unsafe_offset(t)[]
+            p.unsafe_offset(t)[]+=diff
+            pQp=(pQp+diff*(diff*Q.unsafe_offset(t)[].unsafe_offset(t)[]+2*Qp.unsafe_offset(t)[]))/(1+diff)/(1+diff)
             for j in range(k):
-                Qp[unsafe_offset=j]=(Qp[unsafe_offset=j]+diff*Q[unsafe_offset=t][unsafe_offset=j])/(1+diff)
-                p[unsafe_offset=j]/=(1+diff)
+                Qp.unsafe_offset(j)[]=(Qp.unsafe_offset(j)[]+diff*Q.unsafe_offset(t)[].unsafe_offset(j)[])/(1+diff)
+                p.unsafe_offset(j)[]/=(1+diff)
 
         iter += 1
 
     if iter>=max_iter:
         print("Exceeds max_iter in multiclass_prob\n")
     for t in range(k):
-        Q[unsafe_offset=t].unsafe_free()
+        Q.unsafe_offset(t)[].unsafe_free()
     Q.unsafe_free()
     Qp.unsafe_free()
 
@@ -1911,11 +1911,11 @@ def svm_binary_svc_probability(
     except:
         perm = alloc(Layout[Int](length=prob.l)).unsafe_leak()
         for i in range(prob.l):
-            perm[unsafe_offset=i]=i
+            perm.unsafe_offset(i)[]=i
 
     for i in range(prob.l - 1, 0, -1):
         var j = Int(random.random_ui64(0, UInt64(i)))
-        swap(perm[unsafe_offset=i],perm[unsafe_offset=j])
+        swap(perm.unsafe_offset(i)[],perm.unsafe_offset(j)[])
 
     for i in range(nr_fold):
         var begin = i*prob.l//nr_fold
@@ -1928,31 +1928,31 @@ def svm_binary_svc_probability(
         subprob.y = alloc(Layout[Float64](length=subprob.l)).unsafe_leak()
 
         for j in range(begin):
-            subprob.x[unsafe_offset=k] = prob.x[unsafe_offset=perm[unsafe_offset=j]]
-            subprob.y[unsafe_offset=k] = prob.y[unsafe_offset=perm[unsafe_offset=j]]
+            subprob.x.unsafe_offset(k)[] = prob.x.unsafe_offset(perm.unsafe_offset(j)[])[]
+            subprob.y.unsafe_offset(k)[] = prob.y.unsafe_offset(perm.unsafe_offset(j)[])[]
             k += 1
 
         for j in range(end, prob.l):
-            subprob.x[unsafe_offset=k] = prob.x[unsafe_offset=perm[unsafe_offset=j]]
-            subprob.y[unsafe_offset=k] = prob.y[unsafe_offset=perm[unsafe_offset=j]]
+            subprob.x.unsafe_offset(k)[] = prob.x.unsafe_offset(perm.unsafe_offset(j)[])[]
+            subprob.y.unsafe_offset(k)[] = prob.y.unsafe_offset(perm.unsafe_offset(j)[])[]
             k += 1
 
         var p_count, n_count = 0, 0
         for j in range(k):
-            if subprob.y[unsafe_offset=j]>0:
+            if subprob.y.unsafe_offset(j)[]>0:
                 p_count += 1
             else:
                 n_count += 1
 
         if p_count==0 and n_count==0:
             for j in range(begin, end):
-                dec_values[unsafe_offset=perm[unsafe_offset=j]] = 0
+                dec_values.unsafe_offset(perm.unsafe_offset(j)[])[] = 0
         elif p_count > 0 and n_count == 0:
             for j in range(begin, end):
-                dec_values[unsafe_offset=perm[unsafe_offset=j]] = 1
+                dec_values.unsafe_offset(perm.unsafe_offset(j)[])[] = 1
         elif p_count == 0 and n_count > 0:
             for j in range(begin, end):
-                dec_values[unsafe_offset=perm[unsafe_offset=j]] = -1
+                dec_values.unsafe_offset(perm.unsafe_offset(j)[])[] = -1
         else:
             var subparam = param.copy()
             subparam.probability=0
@@ -1960,15 +1960,15 @@ def svm_binary_svc_probability(
             subparam.nr_weight=2
             subparam.weight_label = alloc(Layout[Int](length=2)).unsafe_leak()
             subparam.weight = alloc(Layout[Float64](length=2)).unsafe_leak()
-            subparam.weight_label.value()[unsafe_offset=0]=+1
-            subparam.weight_label.value()[unsafe_offset=1]=-1
-            subparam.weight.value()[unsafe_offset=0]=Cp
-            subparam.weight.value()[unsafe_offset=1]=Cn
+            subparam.weight_label.value().unsafe_offset(0)[]=+1
+            subparam.weight_label.value().unsafe_offset(1)[]=-1
+            subparam.weight.value().unsafe_offset(0)[]=Cp
+            subparam.weight.value().unsafe_offset(1)[]=Cn
             var submodel = svm_train(subprob,subparam)
             for j in range(begin, end):
-                _ = svm_predict_values(submodel.value()[],prob.x[unsafe_offset=perm[unsafe_offset=j]],dec_values.unsafe_offset(perm[unsafe_offset=j]))
+                _ = svm_predict_values(submodel.value()[],prob.x.unsafe_offset(perm.unsafe_offset(j)[])[],dec_values.unsafe_offset(perm.unsafe_offset(j)[]))
                 # ensure +1 -1 order; reason not using CV subroutine
-                dec_values[unsafe_offset=perm[unsafe_offset=j]] *= Float64(submodel.value()[].label.value()[unsafe_offset=0])
+                dec_values.unsafe_offset(perm.unsafe_offset(j)[])[] *= Float64(submodel.value()[].label.value().unsafe_offset(0)[])
 
             svm_free_and_destroy_model(submodel)
             svm_destroy_param(subparam)
@@ -1985,13 +1985,13 @@ def predict_one_class_probability(model: svm_model, dec_value: Float64) -> Float
     var prob_estimate = 0.0
     var nr_marks = 10
 
-    if dec_value < model.prob_density_marks.value()[unsafe_offset=0]:
+    if dec_value < model.prob_density_marks.value().unsafe_offset(0)[]:
         prob_estimate = 0.001
-    elif dec_value > model.prob_density_marks.value()[unsafe_offset=nr_marks-1]:
+    elif dec_value > model.prob_density_marks.value().unsafe_offset(nr_marks-1)[]:
         prob_estimate = 0.999
     else:
         for i in range(1,nr_marks):
-            if dec_value < model.prob_density_marks.value()[unsafe_offset=i]:
+            if dec_value < model.prob_density_marks.value().unsafe_offset(i)[]:
                 prob_estimate = Float64(i)/Float64(nr_marks)
                 break
 
@@ -2005,7 +2005,7 @@ def svm_one_class_probability(prob: svm_problem, model: svm_model, prob_density_
     var nr_marks = 10
 
     for i in range(prob.l):
-        pred_results[unsafe_offset=i] = svm_predict_values(model,prob.x[unsafe_offset=i], dec_values.unsafe_offset(i))
+        pred_results.unsafe_offset(i)[] = svm_predict_values(model,prob.x.unsafe_offset(i)[], dec_values.unsafe_offset(i))
 
     def cmp_fn(a: Float64, b: Float64) -> Bool:
         return a < b
@@ -2016,7 +2016,7 @@ def svm_one_class_probability(prob: svm_problem, model: svm_model, prob_density_
 
     var neg_counter=0
     for i in range(prob.l):
-        if dec_values[unsafe_offset=i]>=0:
+        if dec_values.unsafe_offset(i)[]>=0:
             neg_counter = i
             break
 
@@ -2029,13 +2029,13 @@ def svm_one_class_probability(prob: svm_problem, model: svm_model, prob_density_
         var tmp_marks = alloc(Layout[Float64](length=nr_marks+1)).unsafe_leak()
         var mid = nr_marks//2
         for i in range(mid):
-            tmp_marks[unsafe_offset=i] = dec_values[unsafe_offset=i*neg_counter//mid]
-        tmp_marks[unsafe_offset=mid] = 0
+            tmp_marks.unsafe_offset(i)[] = dec_values.unsafe_offset(i*neg_counter//mid)[]
+        tmp_marks.unsafe_offset(mid)[] = 0
         for i in range(mid+1, nr_marks+1):
-            tmp_marks[unsafe_offset=i] = dec_values[unsafe_offset=neg_counter-1+(i-mid)*pos_counter//mid]
+            tmp_marks.unsafe_offset(i)[] = dec_values.unsafe_offset(neg_counter-1+(i-mid)*pos_counter//mid)[]
 
         for i in range(nr_marks):
-            prob_density_marks.value()[unsafe_offset=i] = (tmp_marks[unsafe_offset=i]+tmp_marks[unsafe_offset=i+1])/2
+            prob_density_marks.value().unsafe_offset(i)[] = (tmp_marks.unsafe_offset(i)[]+tmp_marks.unsafe_offset(i+1)[])/2
         tmp_marks.unsafe_free()
 
     dec_values.unsafe_free()
@@ -2052,17 +2052,17 @@ def svm_svr_probability(prob: svm_problem, param: svm_parameter) -> Float64:
     newparam.probability = 0
     svm_cross_validation(prob, newparam, nr_fold, ymv)
     for i in range(prob.l):
-        ymv[unsafe_offset=i]=prob.y[unsafe_offset=i]-ymv[unsafe_offset=i]
-        mae += abs(ymv[unsafe_offset=i])
+        ymv.unsafe_offset(i)[]=prob.y.unsafe_offset(i)[]-ymv.unsafe_offset(i)[]
+        mae += abs(ymv.unsafe_offset(i)[])
     mae /= Float64(prob.l)
     var std=math.sqrt(2*mae*mae)
     var count=0
     mae=0.0
     for i in range(prob.l):
-        if abs(ymv[unsafe_offset=i]) > 5*std:
+        if abs(ymv.unsafe_offset(i)[]) > 5*std:
             count=count+1
         else:
-            mae+=abs(ymv[unsafe_offset=i])
+            mae+=abs(ymv.unsafe_offset(i)[])
     mae /= Float64(prob.l-count)
 
     ymv.unsafe_free()
@@ -2079,15 +2079,15 @@ def svm_group_classes(prob: svm_problem, mut nr_class_ret: Int, mut label_ret: O
     var data_label = alloc(Layout[Int](length=l)).unsafe_leak()
 
     for i in range(l):
-        var this_label = Int(prob.y[unsafe_offset=i])
+        var this_label = Int(prob.y.unsafe_offset(i)[])
         var j = 0
         while j<nr_class:
-            if this_label == label[unsafe_offset=j]:
-                count[unsafe_offset=j] += 1
+            if this_label == label.unsafe_offset(j)[]:
+                count.unsafe_offset(j)[] += 1
                 break
             j += 1
 
-        data_label[unsafe_offset=i] = j
+        data_label.unsafe_offset(i)[] = j
         if j == nr_class:
             if nr_class == max_nr_class:
                 var new = alloc(Layout[Int](length=max_nr_class*2)).unsafe_leak()
@@ -2098,8 +2098,8 @@ def svm_group_classes(prob: svm_problem, mut nr_class_ret: Int, mut label_ret: O
                 unsafe_memcpy(dest=new, src=count, count=max_nr_class)
                 count.unsafe_free()
                 count = new
-            label[unsafe_offset=nr_class] = this_label
-            count[unsafe_offset=nr_class] = 1
+            label.unsafe_offset(nr_class)[] = this_label
+            count.unsafe_offset(nr_class)[] = 1
             nr_class += 1
 
     #
@@ -2107,25 +2107,25 @@ def svm_group_classes(prob: svm_problem, mut nr_class_ret: Int, mut label_ret: O
     # However, for two-class sets with -1/+1 labels and -1 appears first,
     # we swap labels to ensure that internally the binary SVM has positive data corresponding to the +1 instances.
     #
-    if nr_class == 2 and label[unsafe_offset=0] == -1 and label[unsafe_offset=1] == 1:
-        swap(label[unsafe_offset=0],label[unsafe_offset=1])
-        swap(count[unsafe_offset=0],count[unsafe_offset=1])
+    if nr_class == 2 and label.unsafe_offset(0)[] == -1 and label.unsafe_offset(1)[] == 1:
+        swap(label.unsafe_offset(0)[],label.unsafe_offset(1)[])
+        swap(count.unsafe_offset(0)[],count.unsafe_offset(1)[])
         for i in range(l):
-            if data_label[unsafe_offset=i] == 0:
-                data_label[unsafe_offset=i] = 1
+            if data_label.unsafe_offset(i)[] == 0:
+                data_label.unsafe_offset(i)[] = 1
             else:
-                data_label[unsafe_offset=i] = 0
+                data_label.unsafe_offset(i)[] = 0
 
     var start = alloc(Layout[Int](length=nr_class)).unsafe_leak()
-    start[unsafe_offset=0] = 0
+    start.unsafe_offset(0)[] = 0
     for i in range(1,nr_class):
-        start[unsafe_offset=i] = start[unsafe_offset=i-1]+count[unsafe_offset=i-1]
+        start.unsafe_offset(i)[] = start.unsafe_offset(i-1)[]+count.unsafe_offset(i-1)[]
     for i in range(l):
-        perm[unsafe_offset=start[unsafe_offset=data_label[unsafe_offset=i]]] = i
-        start[unsafe_offset=data_label[unsafe_offset=i]] += 1
-    start[unsafe_offset=0] = 0
+        perm.unsafe_offset(start.unsafe_offset(data_label.unsafe_offset(i)[])[])[] = i
+        start.unsafe_offset(data_label.unsafe_offset(i)[])[] += 1
+    start.unsafe_offset(0)[] = 0
     for i in range(1,nr_class):
-        start[unsafe_offset=i] = start[unsafe_offset=i-1]+count[unsafe_offset=i-1]
+        start.unsafe_offset(i)[] = start.unsafe_offset(i-1)[]+count.unsafe_offset(i-1)[]
 
     nr_class_ret = nr_class
     label_ret = label
@@ -2153,27 +2153,27 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> Optional[Pointer[svm_m
 
         var f = svm_train_one(prob,param,0,0)
         model[].rho = alloc(Layout[Float64](length=1)).unsafe_leak()
-        model[].rho.value()[unsafe_offset=0] = f.rho
+        model[].rho.value().unsafe_offset(0)[] = f.rho
 
         var nSV = 0
         for i in range(prob.l):
-            if abs(f.alpha.value()[unsafe_offset=i]) > 0:
+            if abs(f.alpha.value().unsafe_offset(i)[]) > 0:
                 nSV += 1
         model[].l = nSV
         model[].SV = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=nSV)).unsafe_leak()
-        model[].sv_coef.value()[unsafe_offset=0] = alloc(Layout[Float64](length=nSV)).unsafe_leak()
+        model[].sv_coef.value().unsafe_offset(0)[] = alloc(Layout[Float64](length=nSV)).unsafe_leak()
         model[].sv_indices = alloc(Layout[Int](length=nSV)).unsafe_leak()
         var j = 0
         for i in range(prob.l):
-            if abs(f.alpha.value()[unsafe_offset=i]) > 0:
-                model[].SV.value()[unsafe_offset=j] = prob.x[unsafe_offset=i]
-                model[].sv_coef.value()[unsafe_offset=0].value()[unsafe_offset=j] = f.alpha.value()[unsafe_offset=i]
-                model[].sv_indices.value()[unsafe_offset=j] = i+1
+            if abs(f.alpha.value().unsafe_offset(i)[]) > 0:
+                model[].SV.value().unsafe_offset(j)[] = prob.x.unsafe_offset(i)[]
+                model[].sv_coef.value().unsafe_offset(0)[].value().unsafe_offset(j)[] = f.alpha.value().unsafe_offset(i)[]
+                model[].sv_indices.value().unsafe_offset(j)[] = i+1
                 j += 1
 
         if param.probability and (param.svm_type == svm_parameter.EPSILON_SVR or param.svm_type == svm_parameter.NU_SVR):
             model[].probA = alloc(Layout[Float64](length=1)).unsafe_leak()
-            model[].probA.value()[unsafe_offset=0] = svm_svr_probability(prob,param)
+            model[].probA.value().unsafe_offset(0)[] = svm_svr_probability(prob,param)
         elif param.probability and param.svm_type == svm_parameter.ONE_CLASS:
             var nr_marks = 10
             var prob_density_marks = alloc(Layout[Float64](length=nr_marks)).unsafe_leak()
@@ -2198,22 +2198,22 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> Optional[Pointer[svm_m
 
         var x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=l)).unsafe_leak()
         for i in range(l):
-            x[unsafe_offset=i] = prob.x[unsafe_offset=perm[unsafe_offset=i]]
+            x.unsafe_offset(i)[] = prob.x.unsafe_offset(perm.unsafe_offset(i)[])[]
 
         # calculate weighted C
         var weighted_C = alloc(Layout[Float64](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
-            weighted_C[unsafe_offset=i] = param.C
+            weighted_C.unsafe_offset(i)[] = param.C
         for i in range(param.nr_weight):
             var j = 0
             while j<nr_class:
-                if param.weight_label.value()[unsafe_offset=i] == label.value()[unsafe_offset=j]:
+                if param.weight_label.value().unsafe_offset(i)[] == label.value().unsafe_offset(j)[]:
                     break
                 j += 1
             if j == nr_class:
-                print("WARNING: class label", param.weight_label.value()[unsafe_offset=i], "specified in weight is not found\n")
+                print("WARNING: class label", param.weight_label.value().unsafe_offset(i)[], "specified in weight is not found\n")
             else:
-                weighted_C[unsafe_offset=j] *= param.weight.value()[unsafe_offset=i]
+                weighted_C.unsafe_offset(j)[] *= param.weight.value().unsafe_offset(i)[]
 
         # train k*(k-1)/2 models
 
@@ -2231,32 +2231,32 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> Optional[Pointer[svm_m
         for i in range(nr_class):
             for j in range(i+1, nr_class):
                 var sub_prob = svm_problem()
-                var si = start.value()[unsafe_offset=i]
-                var sj = start.value()[unsafe_offset=j]
-                var ci = count.value()[unsafe_offset=i]
-                var cj = count.value()[unsafe_offset=j]
+                var si = start.value().unsafe_offset(i)[]
+                var sj = start.value().unsafe_offset(j)[]
+                var ci = count.value().unsafe_offset(i)[]
+                var cj = count.value().unsafe_offset(j)[]
                 sub_prob.l = ci+cj
                 sub_prob.x = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=sub_prob.l)).unsafe_leak()
                 sub_prob.y = alloc(Layout[Float64](length=sub_prob.l)).unsafe_leak()
 
                 for k in range(ci):
-                    sub_prob.x[unsafe_offset=k] = x[unsafe_offset=si+k]
-                    sub_prob.y[unsafe_offset=k] = 1
+                    sub_prob.x.unsafe_offset(k)[] = x.unsafe_offset(si+k)[]
+                    sub_prob.y.unsafe_offset(k)[] = 1
 
                 for k in range(cj):
-                    sub_prob.x[unsafe_offset=ci+k] = x[unsafe_offset=sj+k]
-                    sub_prob.y[unsafe_offset=ci+k] = -1
+                    sub_prob.x.unsafe_offset(ci+k)[] = x.unsafe_offset(sj+k)[]
+                    sub_prob.y.unsafe_offset(ci+k)[] = -1
 
                 if param.probability:
-                    svm_binary_svc_probability(sub_prob,param,weighted_C[unsafe_offset=i],weighted_C[unsafe_offset=j],probA.value()[unsafe_offset=p],probB.value()[unsafe_offset=p])
+                    svm_binary_svc_probability(sub_prob,param,weighted_C.unsafe_offset(i)[],weighted_C.unsafe_offset(j)[],probA.value().unsafe_offset(p)[],probB.value().unsafe_offset(p)[])
 
-                f[unsafe_offset=p] = svm_train_one(sub_prob,param,weighted_C[unsafe_offset=i],weighted_C[unsafe_offset=j])
+                f.unsafe_offset(p)[] = svm_train_one(sub_prob,param,weighted_C.unsafe_offset(i)[],weighted_C.unsafe_offset(j)[])
                 for k in range(ci):
-                    if not nonzero[unsafe_offset=si+k] and abs(f[unsafe_offset=p].alpha.value()[unsafe_offset=k]) > 0:
-                        nonzero[unsafe_offset=si+k] = True
+                    if not nonzero.unsafe_offset(si+k)[] and abs(f.unsafe_offset(p)[].alpha.value().unsafe_offset(k)[]) > 0:
+                        nonzero.unsafe_offset(si+k)[] = True
                 for k in range(cj):
-                    if not nonzero[unsafe_offset=sj+k] and abs(f[unsafe_offset=p].alpha.value()[unsafe_offset=ci+k]) > 0:
-                        nonzero[unsafe_offset=sj+k] = True
+                    if not nonzero.unsafe_offset(sj+k)[] and abs(f.unsafe_offset(p)[].alpha.value().unsafe_offset(ci+k)[]) > 0:
+                        nonzero.unsafe_offset(sj+k)[] = True
                 sub_prob.x.unsafe_free()
                 sub_prob.y.unsafe_free()
                 p += 1
@@ -2267,18 +2267,18 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> Optional[Pointer[svm_m
 
         model[].label = alloc(Layout[Int](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
-            model[].label.value()[unsafe_offset=i] = label.value()[unsafe_offset=i]
+            model[].label.value().unsafe_offset(i)[] = label.value().unsafe_offset(i)[]
 
         model[].rho = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
         for i in range(nr_class*(nr_class-1)//2):
-            model[].rho.value()[unsafe_offset=i] = f[unsafe_offset=i].rho
+            model[].rho.value().unsafe_offset(i)[] = f.unsafe_offset(i)[].rho
 
         if param.probability:
             model[].probA = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
             model[].probB = alloc(Layout[Float64](length=nr_class*(nr_class-1)//2)).unsafe_leak()
             for i in range(nr_class*(nr_class-1)//2):
-                model[].probA.value()[unsafe_offset=i] = probA.value()[unsafe_offset=i]
-                model[].probB.value()[unsafe_offset=i] = probB.value()[unsafe_offset=i]
+                model[].probA.value().unsafe_offset(i)[] = probA.value().unsafe_offset(i)[]
+                model[].probB.value().unsafe_offset(i)[] = probB.value().unsafe_offset(i)[]
         else:
             model[].probA=Optional[Pointer[Float64, MutUntrackedOrigin]]()
             model[].probB=Optional[Pointer[Float64, MutUntrackedOrigin]]()
@@ -2290,32 +2290,32 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> Optional[Pointer[svm_m
         model[].nSV = alloc(Layout[Int](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
             var nSV = 0
-            for j in range(count.value()[unsafe_offset=i]):
-                if nonzero[unsafe_offset=start.value()[unsafe_offset=i]+j]:
+            for j in range(count.value().unsafe_offset(i)[]):
+                if nonzero.unsafe_offset(start.value().unsafe_offset(i)[]+j)[]:
                     nSV += 1
                     total_sv += 1
 
-            model[].nSV.value()[unsafe_offset=i] = nSV
-            nz_count[unsafe_offset=i] = nSV
+            model[].nSV.value().unsafe_offset(i)[] = nSV
+            nz_count.unsafe_offset(i)[] = nSV
 
         model[].l = total_sv
         model[].SV = alloc(Layout[Pointer[svm_node, MutUntrackedOrigin]](length=total_sv)).unsafe_leak()
         model[].sv_indices = alloc(Layout[Int](length=total_sv)).unsafe_leak()
         p = 0
         for i in range(l):
-            if nonzero[unsafe_offset=i]:
-                model[].SV.value()[unsafe_offset=p] = x[unsafe_offset=i]
-                model[].sv_indices.value()[unsafe_offset=p] = perm[unsafe_offset=i] + 1
+            if nonzero.unsafe_offset(i)[]:
+                model[].SV.value().unsafe_offset(p)[] = x.unsafe_offset(i)[]
+                model[].sv_indices.value().unsafe_offset(p)[] = perm.unsafe_offset(i)[] + 1
                 p += 1
 
         var nz_start = alloc(Layout[Int](length=nr_class)).unsafe_leak()
-        nz_start[unsafe_offset=0] = 0
+        nz_start.unsafe_offset(0)[] = 0
         for i in range(1, nr_class):
-            nz_start[unsafe_offset=i] = nz_start[unsafe_offset=i-1]+nz_count[unsafe_offset=i-1]
+            nz_start.unsafe_offset(i)[] = nz_start.unsafe_offset(i-1)[]+nz_count.unsafe_offset(i-1)[]
 
         model[].sv_coef = alloc(Layout[Optional[Pointer[Float64, MutUntrackedOrigin]]](length=nr_class-1)).unsafe_leak()
         for i in range(nr_class-1):
-            model[].sv_coef.value()[unsafe_offset=i] = alloc(Layout[Float64](length=total_sv)).unsafe_leak()
+            model[].sv_coef.value().unsafe_offset(i)[] = alloc(Layout[Float64](length=total_sv)).unsafe_leak()
 
         p = 0
         for i in range(nr_class):
@@ -2324,20 +2324,20 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> Optional[Pointer[svm_m
                 # i are in sv_coef[j-1][nz_start[i]...],
                 # j are in sv_coef[i][nz_start[j]...]
 
-                var si = start.value()[unsafe_offset=i]
-                var sj = start.value()[unsafe_offset=j]
-                var ci = count.value()[unsafe_offset=i]
-                var cj = count.value()[unsafe_offset=j]
+                var si = start.value().unsafe_offset(i)[]
+                var sj = start.value().unsafe_offset(j)[]
+                var ci = count.value().unsafe_offset(i)[]
+                var cj = count.value().unsafe_offset(j)[]
 
-                var q = nz_start[unsafe_offset=i]
+                var q = nz_start.unsafe_offset(i)[]
                 for k in range(ci):
-                    if nonzero[unsafe_offset=si+k]:
-                        model[].sv_coef.value()[unsafe_offset=j-1].value()[unsafe_offset=q] = f[unsafe_offset=p].alpha.value()[unsafe_offset=k]
+                    if nonzero.unsafe_offset(si+k)[]:
+                        model[].sv_coef.value().unsafe_offset(j-1)[].value().unsafe_offset(q)[] = f.unsafe_offset(p)[].alpha.value().unsafe_offset(k)[]
                         q += 1
-                q = nz_start[unsafe_offset=j]
+                q = nz_start.unsafe_offset(j)[]
                 for k in range(cj):
-                    if nonzero[unsafe_offset=sj+k]:
-                        model[].sv_coef.value()[unsafe_offset=i].value()[unsafe_offset=q] = f[unsafe_offset=p].alpha.value()[unsafe_offset=ci+k]
+                    if nonzero.unsafe_offset(sj+k)[]:
+                        model[].sv_coef.value().unsafe_offset(i)[].value().unsafe_offset(q)[] = f.unsafe_offset(p)[].alpha.value().unsafe_offset(ci+k)[]
                         q += 1
                 p += 1
 
@@ -2353,7 +2353,7 @@ def svm_train(prob: svm_problem, param: svm_parameter) -> Optional[Pointer[svm_m
         weighted_C.unsafe_free()
         nonzero.unsafe_free()
         for i in range(nr_class*(nr_class-1)//2):
-            f[unsafe_offset=i].alpha.value().unsafe_free()
+            f.unsafe_offset(i)[].alpha.value().unsafe_free()
         f.unsafe_free()
         nz_count.unsafe_free()
         nz_start.unsafe_free()
@@ -2383,29 +2383,29 @@ def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: I
         var index = alloc(Layout[Int](length=l)).unsafe_leak()
         unsafe_memcpy(dest=index, src=perm, count=l)
         for c in range(nr_class):
-            for i in range(count.value()[unsafe_offset=c] - 1, 0, -1):
+            for i in range(count.value().unsafe_offset(c)[] - 1, 0, -1):
                 var j = Int(random.random_ui64(0, UInt64(i)))
-                swap(index[unsafe_offset=start.value()[unsafe_offset=c]+j],index[unsafe_offset=start.value()[unsafe_offset=c]+i])
+                swap(index.unsafe_offset(start.value().unsafe_offset(c)[]+j)[],index.unsafe_offset(start.value().unsafe_offset(c)[]+i)[])
 
         for i in range(nr_fold):
-            fold_count[unsafe_offset=i] = 0
+            fold_count.unsafe_offset(i)[] = 0
             for c in range(nr_class):
-                fold_count[unsafe_offset=i]+=(i+1)*count.value()[unsafe_offset=c]//nr_fold-i*count.value()[unsafe_offset=c]//nr_fold
+                fold_count.unsafe_offset(i)[]+=(i+1)*count.value().unsafe_offset(c)[]//nr_fold-i*count.value().unsafe_offset(c)[]//nr_fold
 
-        fold_start[unsafe_offset=0]=0
+        fold_start.unsafe_offset(0)[]=0
         for i in range(1, nr_fold+1):
-            fold_start[unsafe_offset=i] = fold_start[unsafe_offset=i-1]+fold_count[unsafe_offset=i-1]
+            fold_start.unsafe_offset(i)[] = fold_start.unsafe_offset(i-1)[]+fold_count.unsafe_offset(i-1)[]
         for c in range(nr_class):
             for i in range(nr_fold):
-                var begin = start.value()[unsafe_offset=c]+i*count.value()[unsafe_offset=c]//nr_fold
-                var end = start.value()[unsafe_offset=c]+(i+1)*count.value()[unsafe_offset=c]//nr_fold
+                var begin = start.value().unsafe_offset(c)[]+i*count.value().unsafe_offset(c)[]//nr_fold
+                var end = start.value().unsafe_offset(c)[]+(i+1)*count.value().unsafe_offset(c)[]//nr_fold
                 for j in range(begin, end):
-                    perm[unsafe_offset=fold_start[unsafe_offset=i]] = index[unsafe_offset=j]
-                    fold_start[unsafe_offset=i] += 1
+                    perm.unsafe_offset(fold_start.unsafe_offset(i)[])[] = index.unsafe_offset(j)[]
+                    fold_start.unsafe_offset(i)[] += 1
 
-        fold_start[unsafe_offset=0]=0
+        fold_start.unsafe_offset(0)[]=0
         for i in range(1, nr_fold+1):
-            fold_start[unsafe_offset=i] = fold_start[unsafe_offset=i-1]+fold_count[unsafe_offset=i-1]
+            fold_start.unsafe_offset(i)[] = fold_start.unsafe_offset(i-1)[]+fold_count.unsafe_offset(i-1)[]
         start.value().unsafe_free()
         label.value().unsafe_free()
         count.value().unsafe_free()
@@ -2417,17 +2417,17 @@ def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: I
         except:
             perm = alloc(Layout[Int](length=l)).unsafe_leak()
             for i in range(l):
-                perm[unsafe_offset=i]=i
+                perm.unsafe_offset(i)[]=i
         for i in range(l - 1, 0, -1):
             var j = Int(random.random_ui64(0, UInt64(i)))
-            swap(perm[unsafe_offset=i],perm[unsafe_offset=j])
+            swap(perm.unsafe_offset(i)[],perm.unsafe_offset(j)[])
 
         for i in range(nr_fold+1):
-            fold_start[unsafe_offset=i]=i*l//nr_fold
+            fold_start.unsafe_offset(i)[]=i*l//nr_fold
 
     for i in range(nr_fold):
-        var begin = fold_start[unsafe_offset=i]
-        var end = fold_start[unsafe_offset=i+1]
+        var begin = fold_start.unsafe_offset(i)[]
+        var end = fold_start.unsafe_offset(i+1)[]
         var k = 0
         var subprob = svm_problem()
 
@@ -2436,24 +2436,24 @@ def svm_cross_validation(prob: svm_problem, param: svm_parameter, var nr_fold: I
         subprob.y = alloc(Layout[Float64](length=subprob.l)).unsafe_leak()
 
         for j in range(begin):
-            subprob.x[unsafe_offset=k] = prob.x[unsafe_offset=perm[unsafe_offset=j]]
-            subprob.y[unsafe_offset=k] = prob.y[unsafe_offset=perm[unsafe_offset=j]]
+            subprob.x.unsafe_offset(k)[] = prob.x.unsafe_offset(perm.unsafe_offset(j)[])[]
+            subprob.y.unsafe_offset(k)[] = prob.y.unsafe_offset(perm.unsafe_offset(j)[])[]
             k += 1
 
         for j in range(end,l):
-            subprob.x[unsafe_offset=k] = prob.x[unsafe_offset=perm[unsafe_offset=j]]
-            subprob.y[unsafe_offset=k] = prob.y[unsafe_offset=perm[unsafe_offset=j]]
+            subprob.x.unsafe_offset(k)[] = prob.x.unsafe_offset(perm.unsafe_offset(j)[])[]
+            subprob.y.unsafe_offset(k)[] = prob.y.unsafe_offset(perm.unsafe_offset(j)[])[]
             k += 1
 
         var submodel = svm_train(subprob,param)
         if param.probability and (param.svm_type == svm_parameter.C_SVC or param.svm_type == svm_parameter.NU_SVC):
             var prob_estimates = alloc(Layout[Float64](length=svm_get_nr_class(submodel.value()[]))).unsafe_leak()
             for j in range(begin, end):
-                target.value()[unsafe_offset=perm[unsafe_offset=j]] = svm_predict_probability(submodel.value()[],prob.x[unsafe_offset=perm[unsafe_offset=j]],prob_estimates)
+                target.value().unsafe_offset(perm.unsafe_offset(j)[])[] = svm_predict_probability(submodel.value()[],prob.x.unsafe_offset(perm.unsafe_offset(j)[])[],prob_estimates)
             prob_estimates.unsafe_free()
         else:
             for j in range(begin, end):
-                target.value()[unsafe_offset=perm[unsafe_offset=j]] = svm_predict(submodel.value()[],prob.x[unsafe_offset=perm[unsafe_offset=j]])
+                target.value().unsafe_offset(perm.unsafe_offset(j)[])[] = svm_predict(submodel.value()[],prob.x.unsafe_offset(perm.unsafe_offset(j)[])[])
         svm_free_and_destroy_model(submodel)
         subprob.x.unsafe_free()
         subprob.y.unsafe_free()
@@ -2472,7 +2472,7 @@ def svm_get_nr_class(model: svm_model) -> Int:
 def svm_get_labels(model: svm_model, label: Optional[Pointer[Int, MutUntrackedOrigin]]):
     if model.label:
         for i in range(model.nr_class):
-            label.value()[unsafe_offset=i] = model.label.value()[unsafe_offset=i]
+            label.value().unsafe_offset(i)[] = model.label.value().unsafe_offset(i)[]
 
 def svm_get_sv_indices(model: svm_model, indices: Optional[Pointer[Int, MutUntrackedOrigin]]):
     if model.sv_indices:
@@ -2484,20 +2484,20 @@ def svm_get_nr_sv(model: svm_model) -> Int:
 
 def svm_get_svr_probability(model: svm_model) -> Float64:
     if (model.param.svm_type == svm_parameter.EPSILON_SVR or model.param.svm_type == svm_parameter.NU_SVR) and model.probA:
-        return model.probA.value()[unsafe_offset=0]
+        return model.probA.value().unsafe_offset(0)[]
     else:
         print("Model doesn't contain information for SVR probability inference\n")
         return 0.0
 
 def svm_predict_values(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin], dec_values: Pointer[Float64, MutUntrackedOrigin]) -> Float64:
     if model.param.svm_type == svm_parameter.ONE_CLASS or model.param.svm_type == svm_parameter.EPSILON_SVR or model.param.svm_type == svm_parameter.NU_SVR:
-        var sv_coef = model.sv_coef.value()[unsafe_offset=0]
+        var sv_coef = model.sv_coef.value().unsafe_offset(0)[]
         var sum = 0.0
 
         var values = alloc(Layout[Float64](length=model.l)).unsafe_leak()
 
         def p(i: Int) {imm}:
-            values[unsafe_offset=i] = sv_coef.value()[unsafe_offset=i] * k_function(x,model.SV.value()[unsafe_offset=i],model.param)
+            values.unsafe_offset(i)[] = sv_coef.value().unsafe_offset(i)[] * k_function(x,model.SV.value().unsafe_offset(i)[],model.param)
         parallelize(p, model.l)
         try:
             sum = reduction.sum(Span(unsafe_ptr=values, length=model.l))
@@ -2505,7 +2505,7 @@ def svm_predict_values(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin
             print('Error:', e)
         values.unsafe_free()
         
-        sum -= model.rho.value()[unsafe_offset=0]
+        sum -= model.rho.value().unsafe_offset(0)[]
         dec_values[] = sum
 
         if model.param.svm_type == svm_parameter.ONE_CLASS:
@@ -2520,51 +2520,51 @@ def svm_predict_values(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin
         var kvalue = alloc(Layout[Float64](length=l)).unsafe_leak()
 
         def pv(i: Int) {imm}:
-            kvalue[unsafe_offset=i] = k_function(x,model.SV.value()[unsafe_offset=i],model.param)
+            kvalue.unsafe_offset(i)[] = k_function(x,model.SV.value().unsafe_offset(i)[],model.param)
         parallelize(pv, l)
 
         var start = alloc(Layout[Int](length=nr_class)).unsafe_leak()
-        start[unsafe_offset=0] = 0
+        start.unsafe_offset(0)[] = 0
         for i in range(1, nr_class):
-            start[unsafe_offset=i] = start[unsafe_offset=i-1]+model.nSV.value()[unsafe_offset=i-1]
+            start.unsafe_offset(i)[] = start.unsafe_offset(i-1)[]+model.nSV.value().unsafe_offset(i-1)[]
 
         var vote = alloc(Layout[Int](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
-            vote[unsafe_offset=i] = 0
+            vote.unsafe_offset(i)[] = 0
 
         var p=0
         for i in range(nr_class):
             for j in range(i+1, nr_class):
                 var sum = 0.0
-                var si = start[unsafe_offset=i]
-                var sj = start[unsafe_offset=j]
-                var ci = model.nSV.value()[unsafe_offset=i]
-                var cj = model.nSV.value()[unsafe_offset=j]
+                var si = start.unsafe_offset(i)[]
+                var sj = start.unsafe_offset(j)[]
+                var ci = model.nSV.value().unsafe_offset(i)[]
+                var cj = model.nSV.value().unsafe_offset(j)[]
 
-                var coef1 = model.sv_coef.value()[unsafe_offset=j-1]
-                var coef2 = model.sv_coef.value()[unsafe_offset=i]
+                var coef1 = model.sv_coef.value().unsafe_offset(j-1)[]
+                var coef2 = model.sv_coef.value().unsafe_offset(i)[]
                 for k in range(ci):
-                    sum += coef1.value()[unsafe_offset=si+k] * kvalue[unsafe_offset=si+k]
+                    sum += coef1.value().unsafe_offset(si+k)[] * kvalue.unsafe_offset(si+k)[]
                 for k in range(cj):
-                    sum += coef2.value()[unsafe_offset=sj+k] * kvalue[unsafe_offset=sj+k]
-                sum -= model.rho.value()[unsafe_offset=p]
-                dec_values[unsafe_offset=p] = sum
+                    sum += coef2.value().unsafe_offset(sj+k)[] * kvalue.unsafe_offset(sj+k)[]
+                sum -= model.rho.value().unsafe_offset(p)[]
+                dec_values.unsafe_offset(p)[] = sum
 
-                if dec_values[unsafe_offset=p] > 0:
-                    vote[unsafe_offset=i] += 1
+                if dec_values.unsafe_offset(p)[] > 0:
+                    vote.unsafe_offset(i)[] += 1
                 else:
-                    vote[unsafe_offset=j] += 1
+                    vote.unsafe_offset(j)[] += 1
                 p += 1
 
         var vote_max_idx = 0
         for i in range(1, nr_class):
-            if vote[unsafe_offset=i] > vote[unsafe_offset=vote_max_idx]:
+            if vote.unsafe_offset(i)[] > vote.unsafe_offset(vote_max_idx)[]:
                 vote_max_idx = i
 
         kvalue.unsafe_free()
         start.unsafe_free()
         vote.unsafe_free()
-        return Float64(model.label.value()[unsafe_offset=vote_max_idx])
+        return Float64(model.label.value().unsafe_offset(vote_max_idx)[])
 
 def svm_predict(model: svm_model, x: Pointer[svm_node, MutUntrackedOrigin]) -> Float64:
     var nr_class = model.nr_class
@@ -2586,33 +2586,33 @@ def svm_predict_probability(model: svm_model, x: Pointer[svm_node, MutUntrackedO
         var min_prob=1e-7
         var pairwise_prob=alloc(Layout[Pointer[Float64, MutUntrackedOrigin]](length=nr_class)).unsafe_leak()
         for i in range(nr_class):
-            pairwise_prob[unsafe_offset=i]=alloc(Layout[Float64](length=nr_class)).unsafe_leak()
+            pairwise_prob.unsafe_offset(i)[]=alloc(Layout[Float64](length=nr_class)).unsafe_leak()
         var k=0
         for i in range(nr_class):
             for j in range(i+1, nr_class):
-                pairwise_prob[unsafe_offset=i][unsafe_offset=j]=min(max(sigmoid_predict(dec_values[unsafe_offset=k],model.probA.value()[unsafe_offset=k],model.probB.value()[unsafe_offset=k]),min_prob),1-min_prob)
-                pairwise_prob[unsafe_offset=j][unsafe_offset=i]=1-pairwise_prob[unsafe_offset=i][unsafe_offset=j]
+                pairwise_prob.unsafe_offset(i)[].unsafe_offset(j)[]=min(max(sigmoid_predict(dec_values.unsafe_offset(k)[],model.probA.value().unsafe_offset(k)[],model.probB.value().unsafe_offset(k)[]),min_prob),1-min_prob)
+                pairwise_prob.unsafe_offset(j)[].unsafe_offset(i)[]=1-pairwise_prob.unsafe_offset(i)[].unsafe_offset(j)[]
                 k += 1
         if nr_class == 2:
-            prob_estimates[unsafe_offset=0] = pairwise_prob[unsafe_offset=0][unsafe_offset=1]
-            prob_estimates[unsafe_offset=1] = pairwise_prob[unsafe_offset=1][unsafe_offset=0]
+            prob_estimates.unsafe_offset(0)[] = pairwise_prob.unsafe_offset(0)[].unsafe_offset(1)[]
+            prob_estimates.unsafe_offset(1)[] = pairwise_prob.unsafe_offset(1)[].unsafe_offset(0)[]
         else:
             multiclass_probability(nr_class,pairwise_prob,prob_estimates)
 
         var prob_max_idx = 0
         for i in range(1, nr_class):
-            if prob_estimates[unsafe_offset=i] > prob_estimates[unsafe_offset=prob_max_idx]:
+            if prob_estimates.unsafe_offset(i)[] > prob_estimates.unsafe_offset(prob_max_idx)[]:
                 prob_max_idx = i
         for i in range(nr_class):
-            pairwise_prob[unsafe_offset=i].unsafe_free()
+            pairwise_prob.unsafe_offset(i)[].unsafe_free()
         dec_values.unsafe_free()
         pairwise_prob.unsafe_free()
-        return Float64(model.label.value()[unsafe_offset=prob_max_idx])
+        return Float64(model.label.value().unsafe_offset(prob_max_idx)[])
     elif model.param.svm_type == svm_parameter.ONE_CLASS and model.prob_density_marks:
         var dec_value = 0.0
         var pred_result = svm_predict_values(model,x,Pointer[Float64, MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=dec_value))))
-        prob_estimates[unsafe_offset=0] = predict_one_class_probability(model,dec_value)
-        prob_estimates[unsafe_offset=1] = 1-prob_estimates[unsafe_offset=0]
+        prob_estimates.unsafe_offset(0)[] = predict_one_class_probability(model,dec_value)
+        prob_estimates.unsafe_offset(1)[] = 1-prob_estimates.unsafe_offset(0)[]
         return pred_result
     else:
         return svm_predict(model, x)
@@ -2631,10 +2631,10 @@ def svm_decision_function(model: svm_model, x: Pointer[svm_node, MutUntrackedOri
 
 def svm_free_model_content(mut model_ptr: svm_model):
     if model_ptr.free_sv and model_ptr.l > 0 and model_ptr.SV:
-        model_ptr.SV.value()[unsafe_offset=0].unsafe_free()
+        model_ptr.SV.value().unsafe_offset(0)[].unsafe_free()
     if model_ptr.sv_coef:
         for i in range(model_ptr.nr_class-1):
-            model_ptr.sv_coef.value()[unsafe_offset=i].value().unsafe_free()
+            model_ptr.sv_coef.value().unsafe_offset(i)[].value().unsafe_free()
 
     model_ptr.SV.value().unsafe_free()
     model_ptr.SV = None
@@ -2734,11 +2734,11 @@ def svm_check_parameter(prob: svm_problem, param: svm_parameter) -> String:
         var count = alloc(Layout[Int](length=max_nr_class)).unsafe_leak()
 
         for i in range(l):
-            var this_label = Int(prob.y[unsafe_offset=i])
+            var this_label = Int(prob.y.unsafe_offset(i)[])
             var j = 0
             while j<nr_class:
-                if this_label == label[unsafe_offset=j]:
-                    count[unsafe_offset=j] += 1
+                if this_label == label.unsafe_offset(j)[]:
+                    count.unsafe_offset(j)[] += 1
                     break
                 j += 1
             if j == nr_class:
@@ -2751,14 +2751,14 @@ def svm_check_parameter(prob: svm_problem, param: svm_parameter) -> String:
                     unsafe_memcpy(dest=new, src=count, count=max_nr_class)
                     count.unsafe_free()
                     count = new
-                label[unsafe_offset=nr_class] = this_label
-                count[unsafe_offset=nr_class] = 1
+                label.unsafe_offset(nr_class)[] = this_label
+                count.unsafe_offset(nr_class)[] = 1
                 nr_class += 1
 
         for i in range(nr_class):
-            var n1 = count[unsafe_offset=i]
+            var n1 = count.unsafe_offset(i)[]
             for j in range(i+1, nr_class):
-                var n2 = count[unsafe_offset=j]
+                var n2 = count.unsafe_offset(j)[]
                 if param.nu*Float64(n1+n2)/2 > Float64(min(n1,n2)):
                     label.unsafe_free()
                     count.unsafe_free()

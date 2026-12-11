@@ -2,7 +2,7 @@
 
 from std.algorithm import vectorize
 from mojmelo.utils.algorithm import parallelize
-from std.memory import stack_allocation, Layout
+from std.memory import stack_allocation, alloc, Layout
 from std.sys import CompilationTarget, num_performance_cores, simd_width_of, size_of
 from std.utils import IndexList
 from std import random
@@ -144,7 +144,7 @@ def pack_A[
 
             vectorize[simd_width_of[Type]()](min(Ac.shape[0]() - i, mr), pack_col)
             for l in range(min(Ac.shape[0]() - i, mr), mr):
-                dst_ptr[unsafe_offset=l] = Scalar[Type](0)
+                dst_ptr.unsafe_offset(l)[] = Scalar[Type](0)
             dst_ptr = dst_ptr.unsafe_offset(mr)
             src_ptr = src_ptr.unsafe_offset(1)
 
@@ -180,7 +180,7 @@ def pack_B[
             ](min(Bc.shape[1]() - i, nr), pack_row)
 
             for l in range(min(Bc.shape[1]() - i, nr), nr):
-                dst_ptr[unsafe_offset=l] = Scalar[Type](0)
+                dst_ptr.unsafe_offset(l)[] = Scalar[Type](0)
             dst_ptr = dst_ptr.unsafe_offset(nr)
             src_ptr = src_ptr.unsafe_offset(Bc.stride[0]())
 

@@ -82,7 +82,7 @@ struct GaussianNB(CV, Copyable):
 
         def p(i: Int) {imm}:
             # return class with highest posterior probability
-            y_pred.data[unsafe_offset=i] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
+            y_pred.data.unsafe_offset(i)[] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
         parallelize(p, X.height)
         return y_pred^
 
@@ -219,7 +219,7 @@ struct MultinomialNB(CV, Copyable):
 
         def p(i: Int) {imm}:
             # return class with highest posterior probability
-            y_pred.data[unsafe_offset=i] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
+            y_pred.data.unsafe_offset(i)[] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
         parallelize(p, X.height)
         return y_pred^
 
@@ -353,7 +353,7 @@ struct BernoulliNB(CV, Copyable):
 
         def p(i: Int) {imm}:
             # return class with highest posterior probability
-            y_pred.data[unsafe_offset=i] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
+            y_pred.data.unsafe_offset(i)[] = Float32(self._classes[posteriors[i, unsafe=True].argmax()])
         parallelize(p, X.height)
         return y_pred^
 

@@ -2,7 +2,7 @@ from mojmelo.linalg.Matrix import Matrix
 from mojmelo.utils.utils import CV, entropy, entropy_precompute, gini, mse_loss, mse_loss_precompute, fill_indices_list, MODEL_IDS
 from mojmelo.utils.algorithm import parallelize
 from std import math, random
-from std.memory import Layout
+from std.memory import alloc, Layout
 
 struct Node(Copyable):
     var feature: Int
@@ -136,7 +136,7 @@ struct DecisionTree(CV, Copyable, ImplicitlyCopyable):
         var y_predicted = Matrix(X.height, 1)
 
         def p(i: Int) {imm}:
-            y_predicted.data[unsafe_offset=i] = _traverse_tree(X.data.unsafe_offset(i * X.width), self.root.value())
+            y_predicted.data.unsafe_offset(i)[] = _traverse_tree(X.data.unsafe_offset(i * X.width), self.root.value())
         parallelize(p, X.height)
         return y_predicted^
 
@@ -144,9 +144,9 @@ struct DecisionTree(CV, Copyable, ImplicitlyCopyable):
         var _y = Matrix(len(indices), 1, order=Y.order)
         var weights = Matrix(len(indices), 1, order=Y.order) if Y.width == 2 else Matrix(0, 0)
         for i, idx in enumerate(indices):
-            _y.data[unsafe_offset=i] = Y.data[unsafe_offset=idx]
+            _y.data.unsafe_offset(i)[] = Y.data.unsafe_offset(idx)[]
             if Y.width == 2:
-                weights.data[unsafe_offset=i] = Y.data[unsafe_offset=idx + Y.height]
+                weights.data.unsafe_offset(i)[] = Y.data.unsafe_offset(idx + Y.height)[]
 
         var unique_targets: Int
         var freq = List[List[Int]]()
@@ -286,7 +286,7 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                 try:
                     var column = Matrix(len(indices), 1)
                     for i in range(len(indices)):
-                        column.data[unsafe_offset=i] = X[indices[i], feat_idxs[idx]]
+                        column.data.unsafe_offset(i)[] = X[indices[i], feat_idxs[idx]]
                     var left_histogram = List[Int](capacity=num_classes)
                     left_histogram.resize(num_classes, 0)
                     var right_histogram = histogram.copy()
@@ -296,10 +296,10 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                     var right_sum_sq = total_sum_sq
 
                     for step in range(1, len(indices)):
-                        var c = Int(_y.data[unsafe_offset=sorted_indices[step - 1]])
+                        var c = Int(_y.data.unsafe_offset(sorted_indices[step - 1])[])
                         var weight: Float32 = 1.0
                         if weights.size != 0:
-                            weight = weights.data[unsafe_offset=sorted_indices[step - 1]]
+                            weight = weights.data.unsafe_offset(sorted_indices[step - 1])[]
 
                         left_sum_sq  += 2.0 * Float32(left_histogram[c]) * weight + weight * weight
                         right_sum_sq += -2.0 * Float32(right_histogram[c]) * weight + weight * weight
@@ -308,7 +308,7 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                         left_histogram[c] += Int(weight)
                         right_histogram[c] -= Int(weight)
 
-                        if column.data[unsafe_offset=sorted_indices[step]] == column.data[unsafe_offset=sorted_indices[step - 1]]:
+                        if column.data.unsafe_offset(sorted_indices[step])[] == column.data.unsafe_offset(sorted_indices[step - 1])[]:
                             continue
 
                         var n_right = total_samples - n_left
@@ -316,9 +316,9 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                         var gini_right = 1.0 - right_sum_sq / (n_right * n_right)
                         var child_loss = (n_left / total_samples) * gini_left + (n_right / total_samples) * gini_right
                         var ig = parent_loss - child_loss
-                        if ig > max_gains.data[unsafe_offset=idx]:
-                            max_gains.data[unsafe_offset=idx] = ig
-                            best_thresholds.data[unsafe_offset=idx] = (column.data[unsafe_offset=sorted_indices[step]] + column.data[unsafe_offset=sorted_indices[step - 1]]) / 2.0
+                        if ig > max_gains.data.unsafe_offset(idx)[]:
+                            max_gains.data.unsafe_offset(idx)[] = ig
+                            best_thresholds.data.unsafe_offset(idx)[] = (column.data.unsafe_offset(sorted_indices[step])[] + column.data.unsafe_offset(sorted_indices[step - 1])[]) / 2.0
                 except e:
                     print('Error:', e)
             parallelize(p_gini, len(feat_idxs))
@@ -327,31 +327,31 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                 try:
                     var column = Matrix(len(indices), 1)
                     for i in range(len(indices)):
-                        column.data[unsafe_offset=i] = X[indices[i], feat_idxs[idx]]
+                        column.data.unsafe_offset(i)[] = X[indices[i], feat_idxs[idx]]
                     var left_histogram = List[Int](capacity=num_classes)
                     left_histogram.resize(num_classes, 0)
                     var right_histogram = histogram.copy()
                     var sorted_indices = column.argsort(indices_to_sort)
                     var n_left: Float32 = 0.0
                     for step in range(1, len(indices)):
-                        var c = Int(_y.data[unsafe_offset=sorted_indices[step - 1]])
+                        var c = Int(_y.data.unsafe_offset(sorted_indices[step - 1])[])
                         var weight = 1
                         if weights.size != 0:
-                            weight = Int(weights.data[unsafe_offset=sorted_indices[step - 1]])
+                            weight = Int(weights.data.unsafe_offset(sorted_indices[step - 1])[])
 
                         n_left += Float32(weight)
                         left_histogram[c] += weight
                         right_histogram[c] -= weight
 
-                        if column.data[unsafe_offset=sorted_indices[step]] == column.data[unsafe_offset=sorted_indices[step - 1]]:
+                        if column.data.unsafe_offset(sorted_indices[step])[] == column.data.unsafe_offset(sorted_indices[step - 1])[]:
                             continue
 
                         var n_right = total_samples - n_left
                         var child_loss = (n_left / total_samples) * c_precompute(n_left, left_histogram) + (n_right / total_samples) * c_precompute(n_right, right_histogram)
                         var ig = parent_loss - child_loss
-                        if ig > max_gains.data[unsafe_offset=idx]:
-                            max_gains.data[unsafe_offset=idx] = ig
-                            best_thresholds.data[unsafe_offset=idx] = (column.data[unsafe_offset=sorted_indices[step]] + column.data[unsafe_offset=sorted_indices[step - 1]]) / 2.0
+                        if ig > max_gains.data.unsafe_offset(idx)[]:
+                            max_gains.data.unsafe_offset(idx)[] = ig
+                            best_thresholds.data.unsafe_offset(idx)[] = (column.data.unsafe_offset(sorted_indices[step])[] + column.data.unsafe_offset(sorted_indices[step - 1])[]) / 2.0
                 except e:
                     print('Error:', e)
             parallelize(p_c, len(feat_idxs))
@@ -363,28 +363,28 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
             try:
                 var column = Matrix(len(indices), 1)
                 for i in range(len(indices)):
-                    column.data[unsafe_offset=i] = X[indices[i], feat_idxs[idx]]
+                    column.data.unsafe_offset(i)[] = X[indices[i], feat_idxs[idx]]
                 var sorted_indices = column.argsort(indices_to_sort)
                 var left_sum = var left_sum_sq = var n_left = Float32(0)
                 for step in range(1, len(indices)):
-                    var yi = _y.data[unsafe_offset=sorted_indices[step - 1]]
+                    var yi = _y.data.unsafe_offset(sorted_indices[step - 1])[]
                     var weight: Float32 = 1.0
                     if weights.size != 0:
-                        weight = weights.data[unsafe_offset=sorted_indices[step - 1]]
+                        weight = weights.data.unsafe_offset(sorted_indices[step - 1])[]
 
                     n_left += weight
                     left_sum += yi * weight
                     left_sum_sq += yi * yi * weight
 
-                    if column.data[unsafe_offset=sorted_indices[step]] == column.data[unsafe_offset=sorted_indices[step - 1]]:
+                    if column.data.unsafe_offset(sorted_indices[step])[] == column.data.unsafe_offset(sorted_indices[step - 1])[]:
                         continue
 
                     var n_right = total_samples - n_left
                     var child_loss = (n_left / total_samples) * r_precompute(n_left, left_sum, left_sum_sq) + (n_right / total_samples) * r_precompute(n_right, sum_total - left_sum, sum_sq_total - left_sum_sq)
                     var ig = parent_loss - child_loss
-                    if ig > max_gains.data[unsafe_offset=idx]:
-                        max_gains.data[unsafe_offset=idx] = ig
-                        best_thresholds.data[unsafe_offset=idx] = (column.data[unsafe_offset=sorted_indices[step]] + column.data[unsafe_offset=sorted_indices[step - 1]]) / 2.0
+                    if ig > max_gains.data.unsafe_offset(idx)[]:
+                        max_gains.data.unsafe_offset(idx)[] = ig
+                        best_thresholds.data.unsafe_offset(idx)[] = (column.data.unsafe_offset(sorted_indices[step])[] + column.data.unsafe_offset(sorted_indices[step - 1])[]) / 2.0
             except e:
                 print('Error:', e)
         parallelize(p_r, len(feat_idxs))
@@ -396,7 +396,7 @@ def _traverse_tree(x: Pointer[Float32, MutUntrackedOrigin], node: Pointer[Node, 
     if node[].is_leaf_node():
         return node[].value
 
-    if x[unsafe_offset=node[].feature] <= node[].threshold:
+    if x.unsafe_offset(node[].feature)[] <= node[].threshold:
         return _traverse_tree(x, node[].left.value())
     return _traverse_tree(x, node[].right.value())
 

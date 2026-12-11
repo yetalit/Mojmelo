@@ -2,7 +2,7 @@ from mojmelo.DecisionTree import Node
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.utils.utils import fill_indices_list
 from mojmelo.utils.algorithm import parallelize
-from std.memory import Layout
+from std.memory import alloc, Layout
 from std import math
 
 struct BDecisionTree(Copyable, ImplicitlyCopyable):
@@ -46,7 +46,7 @@ struct BDecisionTree(Copyable, ImplicitlyCopyable):
         var y_predicted = Matrix(X.height, 1)
 
         def p(i: Int) {imm}:
-            y_predicted.data[unsafe_offset=i] = _traverse_tree(X.data.unsafe_offset(i * X.width), self.root.value())
+            y_predicted.data.unsafe_offset(i)[] = _traverse_tree(X.data.unsafe_offset(i * X.width), self.root.value())
         parallelize(p, X.height)
         return y_predicted^
 
@@ -54,8 +54,8 @@ struct BDecisionTree(Copyable, ImplicitlyCopyable):
         var g = Matrix(len(indices), G.width, order=G.order)
         var h = Matrix(len(indices), H.width, order=H.order)
         for i, idx in enumerate(indices):
-            g.data[unsafe_offset=i] = G.data[unsafe_offset=idx]
-            h.data[unsafe_offset=i] = H.data[unsafe_offset=idx]
+            g.data.unsafe_offset(i)[] = G.data.unsafe_offset(idx)[]
+            h.data.unsafe_offset(i)[] = H.data.unsafe_offset(idx)[]
         var new_node = alloc(Layout[Node](length=1)).unsafe_leak()
         # stopping criteria
         if (
@@ -121,24 +121,24 @@ def _best_criteria(reg_lambda: Float32, reg_alpha: Float32, X: Matrix, indices: 
         try:
             var column = Matrix(len(indices), 1)
             for i in range(len(indices)):
-                column.data[unsafe_offset=i] = X[indices[i], feat_idxs[idx]]
+                column.data.unsafe_offset(i)[] = X[indices[i], feat_idxs[idx]]
             if n_bins < 2 or len(column) < n_bins:
                 var sorted_indices = column.argsort(indices_to_sort)
 
                 var left_g_sum = var left_h_sum = Float32(0)
 
                 for step in range(1, len(indices)):
-                    left_g_sum += g.data[unsafe_offset=sorted_indices[step - 1]]
-                    left_h_sum += h.data[unsafe_offset=sorted_indices[step - 1]]
+                    left_g_sum += g.data.unsafe_offset(sorted_indices[step - 1])[]
+                    left_h_sum += h.data.unsafe_offset(sorted_indices[step - 1])[]
 
-                    if column.data[unsafe_offset=sorted_indices[step]] == column.data[unsafe_offset=sorted_indices[step - 1]]:
+                    if column.data.unsafe_offset(sorted_indices[step])[] == column.data.unsafe_offset(sorted_indices[step - 1])[]:
                         continue  # skip redundant thresholds
 
                     var child_loss = leaf_loss_precompute(reg_lambda, reg_alpha, left_g_sum, left_h_sum) + leaf_loss_precompute(reg_lambda, reg_alpha, total_g_sum - left_g_sum, total_h_sum - left_h_sum)
                     var ig = parent_loss - child_loss
-                    if ig > max_gains.data[unsafe_offset=idx]:
-                        max_gains.data[unsafe_offset=idx] = ig
-                        best_thresholds.data[unsafe_offset=idx] = (column.data[unsafe_offset=sorted_indices[step]] + column.data[unsafe_offset=sorted_indices[step - 1]]) / 2.0  # midpoint
+                    if ig > max_gains.data.unsafe_offset(idx)[]:
+                        max_gains.data.unsafe_offset(idx)[] = ig
+                        best_thresholds.data.unsafe_offset(idx)[] = (column.data.unsafe_offset(sorted_indices[step])[] + column.data.unsafe_offset(sorted_indices[step - 1])[]) / 2.0  # midpoint
             else:
                 var start = column.min()
                 var end = column.max()
@@ -149,24 +149,24 @@ def _best_criteria(reg_lambda: Float32, reg_alpha: Float32, X: Matrix, indices: 
                     var h_hist = Matrix.zeros(1, n_bins)
 
                     for i in range(len(column)):
-                        var b = Int((column.data[unsafe_offset=i] - start) * inv_width)
+                        var b = Int((column.data.unsafe_offset(i)[] - start) * inv_width)
                         if b >= n_bins:
                             b = n_bins - 1
                         elif b < 0:
                             b = 0
-                        g_hist.data[unsafe_offset=b] += g.data[unsafe_offset=i]
-                        h_hist.data[unsafe_offset=b] += h.data[unsafe_offset=i]
+                        g_hist.data.unsafe_offset(b)[] += g.data.unsafe_offset(i)[]
+                        h_hist.data.unsafe_offset(b)[] += h.data.unsafe_offset(i)[]
 
                     var left_g_sum = var left_h_sum = Float32(0)
                     for step in range(n_bins - 1):
-                        left_g_sum += g_hist.data[unsafe_offset=step]
-                        left_h_sum += h_hist.data[unsafe_offset=step]
+                        left_g_sum += g_hist.data.unsafe_offset(step)[]
+                        left_h_sum += h_hist.data.unsafe_offset(step)[]
 
                         var child_loss = leaf_loss_precompute(reg_lambda, reg_alpha, left_g_sum, left_h_sum) + leaf_loss_precompute(reg_lambda, reg_alpha, total_g_sum - left_g_sum, total_h_sum - left_h_sum)
                         var ig = parent_loss - child_loss
-                        if ig > max_gains.data[unsafe_offset=idx]:
-                            max_gains.data[unsafe_offset=idx] = ig
-                            best_thresholds.data[unsafe_offset=idx] = start + bin_width * Float32(step + 1)
+                        if ig > max_gains.data.unsafe_offset(idx)[]:
+                            max_gains.data.unsafe_offset(idx)[] = ig
+                            best_thresholds.data.unsafe_offset(idx)[] = start + bin_width * Float32(step + 1)
         except e:
             print('Error:', e)
     parallelize(p, len(feat_idxs))
@@ -178,7 +178,7 @@ def _traverse_tree(x: Pointer[Float32, MutUntrackedOrigin], node: Pointer[Node, 
     if node[].is_leaf_node():
         return node[].value
 
-    if x[unsafe_offset=node[].feature] <= node[].threshold:
+    if x.unsafe_offset(node[].feature)[] <= node[].threshold:
         return _traverse_tree(x, node[].left.value())
     return _traverse_tree(x, node[].right.value())
 

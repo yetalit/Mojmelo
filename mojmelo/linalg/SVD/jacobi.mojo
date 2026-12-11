@@ -26,10 +26,10 @@ def apply_jacobi_on_right(
 
     if row_count < 512:
         for r in range(row_count):
-            var vp = p_ptr[unsafe_offset=r]
-            var vq = q_ptr[unsafe_offset=r]
-            p_ptr[unsafe_offset=r] = c * vp - s * vq
-            q_ptr[unsafe_offset=r] = s * vp + c * vq
+            var vp = p_ptr.unsafe_offset(r)[]
+            var vq = q_ptr.unsafe_offset(r)[]
+            p_ptr.unsafe_offset(r)[] = c * vp - s * vq
+            q_ptr.unsafe_offset(r)[] = s * vp + c * vq
     else:
         def blend[simd_width: Int](idx: Int) {imm}:
             var vp = p_ptr.unsafe_load[width=simd_width](idx)
