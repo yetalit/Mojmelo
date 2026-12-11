@@ -59,7 +59,7 @@ struct KMeans(Copyable):
                     self.X_mean.load[1](0, col) + (x_ptr.unsafe_strided_load[width=simd_width](X.width) / Float32(X.height)).reduce_add()
                 )
                 x_ptr = x_ptr.unsafe_offset(simd_width * X.width)
-            vectorize[X.simd_width](X.width, mean)
+            vectorize[X.simd_width](X.height, mean)
 
         parallelize(p, X.width)
         var X_ = X - self.X_mean
@@ -187,10 +187,10 @@ struct KMeans(Copyable):
             elif id != Self.MODEL_ID:
                 raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             var k = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
-            var n_features = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
+            var n_features = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[]) // k
             model.k = k
-            var centroids_ = f.read_bytes(4 * n_features)
-            model.centroids_ = Matrix(1, n_features, Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(centroids_.unsafe_ptr())))
+            var centroids_ = f.read_bytes(4 * k * n_features)
+            model.centroids_ = Matrix(k, n_features, Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(centroids_.unsafe_ptr())))
             _ = centroids_
             var X_mean = f.read_bytes(4 * n_features)
             model.X_mean = Matrix(1, n_features, Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(X_mean.unsafe_ptr())))
