@@ -1,5 +1,5 @@
 from mojmelo.linalg.Matrix import Matrix
-from mojmelo.linalg.utils import elemwise_matrix, add, dot_unrolled
+from mojmelo.linalg.utils import elemwise_matrix, add, dot_unrolled, _check_finite
 from mojmelo.utils.utils import euclidean_distance, squared_euclidean_distance, MODEL_IDS
 from std import math, random
 from std.algorithm import vectorize
@@ -22,7 +22,9 @@ struct KMeans(Copyable):
     Exact change in labels -> 'label'.
     """
     var tol: Float32
-    """Relative tolerance value."""
+    """Absolute tolerance value."""
+    var random_state: Int
+    """Determines random number generation for centroid initialization."""
     var labels: List[Int]
     var centroids_: Matrix
     var inertia: Float32
@@ -30,15 +32,14 @@ struct KMeans(Copyable):
     var X_mean: Matrix
     comptime MODEL_ID = 5
 
-    def __init__(out self, k: Int = 5, init: String = 'kmeans++', n_centroid_init: Int = 1, max_iters: Int = 100, converge: String = 'centroid', tol: Float32 = 1e-4, random_state: Int = 0):
+    def __init__(out self, k: Int = 5, init: String = 'kmeans++', n_centroid_init: Int = 1, max_iters: Int = 100, converge: String = 'centroid', tol: Float32 = 1e-4, random_state: Int = -1):
         self.k = k
         self.init = init.lower()
         self.n_centroid_init = n_centroid_init
         self.max_iters = max_iters
         self.converge = converge.lower()
         self.tol = tol
-
-        random.seed(random_state)
+        self.random_state = random_state
 
         self.labels = List[Int]()
         self.centroids_ = Matrix(0, 0)
@@ -47,6 +48,25 @@ struct KMeans(Copyable):
 
     def fit(mut self, X: Matrix) raises:
         """Compute cluster centers and cluster index for each sample."""
+        if self.k < 1:
+            raise Error("KMeans.fit: k must be >= 1.")
+        if self.n_centroid_init < 1:
+            raise Error("KMeans.fit: n_centroid_init must be >= 1.")
+        if self.init != 'kmeans++' and self.init != 'random':
+            raise Error("KMeans.fit: init must be 'kmeans++' or 'random'.")
+        if self.converge != 'centroid' and self.converge != 'inertia' and self.converge != 'label':
+            raise Error("KMeans.fit: converge must be 'centroid', 'inertia' or 'label'.")
+        if X.height == 0 or X.width == 0:
+            raise Error("KMeans.fit: Input matrix is empty.")
+        _check_finite(X, 'KMeans.fit')
+        if self.k > X.height:
+            raise Error("KMeans.fit: k cannot exceed the number of samples.")
+        if self.random_state >= 0:
+            random.seed(self.random_state)
+        else:
+            random.seed()
+        self.inertia = 0.0
+
         # Mean centering
         self.X_mean = Matrix.zeros(1, X.width)
 
@@ -167,6 +187,8 @@ struct KMeans(Copyable):
 
     def save(self, path: String) raises:
         """Save model data necessary for prediction to the specified path."""
+        if self.centroids_.height == 0:
+            raise Error("KMeans.save: Cannot save a model that has not been fitted.")
         var _path = path if path.endswith('.mjml') else path + '.mjml'
         with open(_path, "w") as f:
             f.write_bytes(UInt8(Self.MODEL_ID).as_bytes())
