@@ -90,18 +90,18 @@ struct KMeans(Copyable):
 
         self._centroids = self._initial_centroids(X_)
         var X_norms = X_.ele_mul(X_).sum(axis=1)
-        var C_norms = self._centroids.ele_mul(self._centroids).sum(axis=1).T()
-        var dist_from_centroids = (X_ * self._centroids.T()) * -2.0
-        dist_from_centroids += X_norms
-        dist_from_centroids += C_norms
-        self.labels = dist_from_centroids.argmin(axis=1)
+        var dist_from_centroids = Matrix(X.height, self.k)
+
+        self.labels = List[Int](capacity=X.height)
+        self.labels.resize(X.height, 0)
+        self._create_labels(dist_from_centroids, X_, X_norms)
         var centroids_old = self._centroids
         var labels_old = self.labels.copy()
         var inertia_old = self.inertia
 
         for i in range(self.max_iters):
             self._centroids = self._get_centroids(dist_from_centroids, X_)
-            self.labels = self._create_labels(dist_from_centroids, X_, X_norms)
+            self._create_labels(dist_from_centroids, X_, X_norms)
             if self._is_converged(dist_from_centroids, centroids_old, labels_old, inertia_old):
                 break
             centroids_old = self._centroids
@@ -279,12 +279,10 @@ struct KMeans(Copyable):
             inertia_values.data.unsafe_offset(idc)[] = min_distances.sum()
 
     @inline(.always)
-    def _create_labels(self, mut dist_from_centroids: Matrix, X: Matrix, X_norms: Matrix) raises -> List[Int]:
-        var labels = List[Int](capacity=X.height)
-        labels.resize(X.height, 0)
+    def _create_labels(mut self, mut dist_from_centroids: Matrix, X: Matrix, X_norms: Matrix) raises:
         var C_norms = self._centroids.ele_mul(self._centroids).sum(axis=1)
 
-        def p(row: Int) {X, self, X_norms, C_norms, mut dist_from_centroids, mut labels}:
+        def p(row: Int) {X, mut self, X_norms, C_norms, mut dist_from_centroids}:
             var best = 0
             var best_dist: Float32 = math.inf[DType.float32]()
 
@@ -303,7 +301,5 @@ struct KMeans(Copyable):
                     best_dist = dist
                     best = i
 
-            labels[row] = best
+            self.labels[row] = best
         parallelize(p, X.height)
-
-        return labels^
