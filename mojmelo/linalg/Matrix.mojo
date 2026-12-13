@@ -90,7 +90,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         return self.data.unsafe_load[width=nelts](loc)
 
     @inline(.always)
-    def store[nelts: Int](self, y: Int, x: Int, val: SIMD[DType.float32, nelts]):
+    def store[nelts: Int](mut self, y: Int, x: Int, val: SIMD[DType.float32, nelts]):
         var loc: Int
         if self.order == 'c':
             loc = (y * self.width) + x
@@ -194,7 +194,6 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __getitem__(self, row: String, columns: Matrix) raises -> Matrix:
         var mat = Matrix(self.height, columns.size, order= self.order)
         if columns.size > 96 or (self.order == 'c' and self.height * columns.size > 24576):
-
             def p(i: Int) {mut mat, row, self, columns}:
                 try:
                     mat[row, i] = self[row, Int(columns.data.unsafe_offset(i)[])]
@@ -211,7 +210,6 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __getitem__(self, rows: List[Int]) raises -> Matrix:
         var mat = Matrix(len(rows), self.width, order= self.order)
         if len(rows) > 96:
-
             def p(i: Int) {mut mat, self, rows}:
                 try:
                     mat[i] = self[rows[i]]
@@ -228,7 +226,6 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __getitem__(self, row: String, columns: List[Int]) raises -> Matrix:
         var mat = Matrix(self.height, len(columns), order= self.order)
         if len(columns) > 96 or (self.order == 'c' and self.height * len(columns) > 24576):
-
             def p(i: Int) {mut mat, row, self, columns}:
                 try:
                     mat[row, i] = self[row, columns[i]]
@@ -339,7 +336,6 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def get_per_row(self, columns: Matrix) raises -> Matrix:
         var mat = Matrix(self.height, 1, order= self.order)
         if self.height > 550000:
-
             def p(i: Int) {imm}:
                 mat.data.unsafe_offset(i)[] = self.load[1](i, Int(columns.data.unsafe_offset(i)[]))
             parallelize(p, self.height)
@@ -352,8 +348,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     @inline(.always)
     def set_per_row(mut self, columns: Matrix, rhs: Matrix) raises:
         if self.height > 550000:
-
-            def p(i: Int) {imm}:
+            def p(i: Int) {mut self, columns, rhs}:
                 self.store[1](i, Int(columns.data.unsafe_offset(i)[]), rhs.data.unsafe_offset(i)[])
             parallelize(p, self.height)
         else:
@@ -1322,7 +1317,6 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def outer(self, rhs: Matrix) raises -> Matrix:
         var mat = Matrix(self.size, rhs.size, order= self.order)
         if mat.order == 'c':
-
             def p1(i: Int) {mut mat, self, rhs}:
                 try:
                     mat[i] = self.data.unsafe_offset(i)[] * rhs

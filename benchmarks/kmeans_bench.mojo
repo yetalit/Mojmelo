@@ -18,14 +18,14 @@ def main() raises:
     var labels = List[Int]()
     # warm-up
     for _ in range(WARMUP):
-        var kmeans = KMeans(k=5, max_iters=100)
+        var kmeans = KMeans(k=5, max_iters=100, random_state=42)
         labels = kmeans.fit_predict(data)
 
     var times: List[Float64] = []
 
     # timed runs
     for _ in range(RUNS):
-        var kmeans = KMeans(k=5, max_iters=100)
+        var kmeans = KMeans(k=5, max_iters=100, random_state=42)
 
         var t0 = time.perf_counter()
         keep(kmeans.fit(data))
