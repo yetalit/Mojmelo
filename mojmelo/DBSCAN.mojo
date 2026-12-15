@@ -36,13 +36,10 @@ struct DBSCAN:
 
         var kdtree = KDTree(X, self.metric)
 
-        var neighborhoods = List[List[Int]](capacity=X.height)
-        neighborhoods.resize(X.height, List[Int]())
-        # One slot per sample: each worker writes only to its own index.
-        var errors = List[String](capacity=X.height)
-        errors.resize(X.height, String(''))
-        var failed = List[Bool](capacity=X.height)
-        failed.resize(X.height, False)
+        var neighborhoods = List[List[Int]](length=X.height, fill=List[Int]())
+
+        var errors = List[String](length=X.height, fill='')
+        var failed = List[Bool](length=X.height, fill=False)
 
         def p(i: Int) {kdtree, X, self, mut neighborhoods, mut failed, mut errors}:
             try:
@@ -61,8 +58,7 @@ struct DBSCAN:
                 raise Error("DBSCAN.fit: neighborhood query failed for sample " + String(i) + ": " + errors[i])
 
         # Only touch self.labels once all queries have succeeded.
-        self.labels = List[Int](capacity=X.height)
-        self.labels.resize(X.height, -2)
+        self.labels = List[Int](length=X.height, fill=-2)
 
         var current_cluster = 0
         for idx in range(X.height):

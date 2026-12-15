@@ -136,10 +136,8 @@ struct SVC(CV, Copyable):
 
         var X_float64 = X.cast_ptr[DType.float64]()
 
-        self._x_list = List[List[svm_node]](capacity=X.height)
-        self._x_list.resize(X.height, List[svm_node]())
-        self._x_ptr = List[Pointer[svm_node, MutUntrackedOrigin]](capacity=X.height)
-        self._x_ptr.resize(X.height, Pointer[svm_node, MutUntrackedOrigin].unsafe_dangling())
+        self._x_list = List[List[svm_node]](length=X.height, fill=List[svm_node]())
+        self._x_ptr = List[Pointer[svm_node, MutUntrackedOrigin]](length=X.height, fill=Pointer[svm_node, MutUntrackedOrigin].unsafe_dangling())
 
         def p(i: Int) {X, X_float64, mut self}:
             for c in range(X.width):
@@ -205,8 +203,7 @@ struct SVC(CV, Copyable):
             The decision values in a 2D List format.
         """
         var X_float64 = X.cast_ptr[DType.float64]()
-        var dec_values = List[List[Float64]](capacity=X.height)
-        dec_values.resize(X.height, List[Float64]())
+        var dec_values = List[List[Float64]](length=X.height, fill=List[Float64]())
 
         def p(i: Int) {X, X_float64, mut dec_values, self}:
             var x_list = List[svm_node]()
@@ -274,9 +271,9 @@ struct SVC(CV, Copyable):
         with open(_path, "r") as f:
             var id = f.read_bytes(1)[0]
             if id < 1 or id > UInt8(MODEL_IDS.length-1):
-                raise Error('Input file with invalid metadata!')
+                raise Error('SVC.load: Input file with invalid metadata!')
             elif id != Self.MODEL_ID:
-                raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
+                raise Error('SVC.load: Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             var _model = alloc(Layout[svm_model](length=1)).unsafe_leak()
             var svm_type = Int(f.read_bytes(1)[0])
             var kernel_type = Int(f.read_bytes(1)[0])
@@ -321,10 +318,8 @@ struct SVC(CV, Copyable):
             var X_mat = Matrix(l, _n_features, Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(X.unsafe_ptr())))
             _ = X
             var X_float64 = X_mat.cast_ptr[DType.float64]()
-            model._x_list = List[List[svm_node]](capacity=X_mat.height)
-            model._x_list.resize(X_mat.height, List[svm_node]())
-            model._x_ptr = List[Pointer[svm_node, MutUntrackedOrigin]](capacity=X_mat.height)
-            model._x_ptr.resize(X_mat.height, Pointer[svm_node, MutUntrackedOrigin].unsafe_dangling())
+            model._x_list = List[List[svm_node]](length=X_mat.height, fill=List[svm_node]())
+            model._x_ptr = List[Pointer[svm_node, MutUntrackedOrigin]](length=X_mat.height, fill=Pointer[svm_node, MutUntrackedOrigin].unsafe_dangling())
 
             def p(i: Int) {X_mat, X_float64, mut model}:
                 for c in range(X_mat.width):

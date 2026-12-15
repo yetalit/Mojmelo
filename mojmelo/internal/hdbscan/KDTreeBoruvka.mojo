@@ -135,8 +135,7 @@ struct KDTreeBoruvka:
 
         self.core_dist = alloc(Layout[Float32](length=self.n)).unsafe_leak()
         self.build_idx = fill_indices_list(self.n)
-        self.proj_buf = List[Float32](capacity=self.n)
-        self.proj_buf.resize(self.n, 0.0)
+        self.proj_buf = List[Float32](length=self.n, fill=0.0)
 
         # fast_hdbscan uses k=min_samples+1 for unweighted branch and
         # expected_neighbors=min_samples/mean_sample_weight -> k=int(2*expected_neighbors) for sample-weighted branch
@@ -183,10 +182,8 @@ struct KDTreeBoruvka:
 
     # Fused single O(n) pass: finds min/max across ALL dims simultaneously.
     def choose_split_dim(self, start: Int, end: Int) -> Int:
-        var mn = List[Float32](capacity=self.dim)
-        var mx = List[Float32](capacity=self.dim)
-        mn.resize(self.dim,  math.inf[DType.float32]())
-        mx.resize(self.dim, -math.inf[DType.float32]())
+        var mn = List[Float32](length=self.dim, fill=math.inf[DType.float32]())
+        var mx = List[Float32](length=self.dim, fill=-math.inf[DType.float32]())
 
         for i in range(start, end):
             var p = self.data.unsafe_offset(self.build_idx[i] * self.dim)

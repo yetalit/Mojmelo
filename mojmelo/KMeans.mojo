@@ -92,8 +92,7 @@ struct KMeans(Copyable):
         var X_norms = X_.ele_mul(X_).sum(axis=1)
         var dist_from_centroids = Matrix(X.height, self.k)
 
-        self.labels = List[Int](capacity=X.height)
-        self.labels.resize(X.height, 0)
+        self.labels = List[Int](length=X.height, fill=0)
         self._create_labels(dist_from_centroids, X_, X_norms)
         var centroids_old = self._centroids
         var labels_old = self.labels.copy()
@@ -208,9 +207,9 @@ struct KMeans(Copyable):
         with open(_path, "r") as f:
             var id = f.read_bytes(1)[0]
             if id < 1 or id > UInt8(MODEL_IDS.length-1):
-                raise Error('Input file with invalid metadata!')
+                raise Error('KMeans.load: Input file with invalid metadata!')
             elif id != Self.MODEL_ID:
-                raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
+                raise Error('KMeans.load: Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             var k = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             var n_features = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[]) // k
             model.k = k

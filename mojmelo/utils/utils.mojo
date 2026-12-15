@@ -227,8 +227,7 @@ def fill_indices_list(N: Int) raises -> List[Int]:
     Returns:
         The list of indices.
     """
-    var list = List[Int](capacity=N)
-    list.resize(N, 0)
+    var list = List[Int](length=N, fill=0)
     _ = fill_indices(N, Pointer[Int, MutUntrackedOrigin](unsafe_from_address=Int(list.unsafe_ptr())))
     return list^
 

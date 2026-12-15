@@ -60,8 +60,7 @@ def normalize(data: Matrix, norm: String = 'l2') raises -> Tuple[Matrix, Matrix]
     var z = Matrix(data.height, data.width, order= data.order)
     var norms = Matrix(data.height, 1)
     # One flag per row: failures inside parallel workers must not be swallowed.
-    var row_failed = List[Bool](capacity=data.height)
-    row_failed.resize(data.height, False)
+    var row_failed = List[Bool](length=data.height, fill=False)
 
     if norm_kind == 'l1':
         if data.height == 1 or data.width == 1:
@@ -445,8 +444,7 @@ def GridSearchCV[m_type: CV](X: Matrix, y: Matrix, param_grid: Dict[String, List
         raise Error('GridSearchCV: no parameter combinations to evaluate!')
 
     # Build every candidate up front (cheap, serial); only fitting is parallel.
-    var params = List[Dict[String, String]](capacity=n)
-    params.resize(n, Dict[String, String]())
+    var params = List[Dict[String, String]](length=n, fill=Dict[String, String]())
     for i in range(n):
         for j in range(len(keys)):
             params[i][keys[j]] = combinations[i][j]
@@ -454,12 +452,9 @@ def GridSearchCV[m_type: CV](X: Matrix, y: Matrix, param_grid: Dict[String, List
     # One shuffle shared by all candidates.
     var ids = _make_ids(X.height, random_state)
 
-    var scores = List[Float32](capacity=n)
-    scores.resize(n, 0.0)
-    var failed = List[Bool](capacity=n)
-    failed.resize(n, False)
-    var errors = List[String](capacity=n)
-    errors.resize(n, String(''))
+    var scores = List[Float32](length=n, fill=0.0)
+    var failed = List[Bool](length=n, fill=False)
+    var errors = List[String](length=n, fill='')
 
     def evaluate(i: Int) {params, X, y, scoring, ids, cv, neg_score, mut scores, mut failed, mut errors}:
         try:

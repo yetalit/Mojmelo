@@ -41,13 +41,10 @@ def mst_linkage_core_vector(
     var dim = raw_data.height
 
     var result = Matrix.zeros(dim - 1, 3)
-    var in_tree = List[Int8](capacity=dim)
-    in_tree.resize(dim, 0)
+    var in_tree = List[Int8](length=dim, fill=0)
     var current_node = 0
-    var current_distances = List[Float32](capacity=dim)
-    current_distances.resize(dim, math.inf[DType.float32]())
-    var current_sources = List[Float32](capacity=dim)
-    current_sources.resize(dim, 1)
+    var current_distances = List[Float32](length=dim, fill=math.inf[DType.float32]())
+    var current_sources = List[Float32](length=dim, fill=1)
 
     for i in range(1, dim):
         in_tree[current_node] = 1
@@ -113,8 +110,7 @@ struct UnionFind:
     var next_label: Int
 
     def __init__(out self, N: Int):
-        self.parent = List[Int](capacity=2 * N - 1)
-        self.parent.resize(2 * N - 1, -1)
+        self.parent = List[Int](length=2 * N - 1, fill=-1)
         self.next_label = N
         self.size = List[Int](capacity=2*N-1)
         self.size.resize(N, 1)

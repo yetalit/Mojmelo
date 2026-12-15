@@ -50,8 +50,7 @@ struct GaussianNB(CV, Copyable):
         # calculate mean, var, and prior for each class
         self._mean = Matrix.zeros(len(self._classes), X.width)
         self._var = Matrix.zeros(len(self._classes), X.width)
-        self._priors = List[Float32](capacity=len(self._classes))
-        self._priors.resize(len(self._classes), 0.0)
+        self._priors = List[Float32](length=len(self._classes), fill=0.0)
 
         for i in range(len(self._classes)):
             var X_c = X[y_indices[i]]
@@ -111,14 +110,13 @@ struct GaussianNB(CV, Copyable):
         with open(_path, "r") as f:
             var id = f.read_bytes(1)[0]
             if id < 1 or id > UInt8(MODEL_IDS.length-1):
-                raise Error('Input file with invalid metadata!')
+                raise Error('GaussianNB.load: Input file with invalid metadata!')
             elif id != Self.MODEL_ID:
-                raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
+                raise Error('GaussianNB.load: Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             var n_classes = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             if n_classes <= 0:
                 raise Error('GaussianNB.load: corrupted model file (invalid class count)!')
-            model._classes = List[Int](capacity=n_classes)
-            model._classes.resize(n_classes, 0)
+            model._classes = List[Int](length=n_classes, fill=0)
             unsafe_memcpy(dest=model._classes.unsafe_ptr(), src=f.read_bytes(size_of[DType.int]()*n_classes).unsafe_ptr().unsafe_bitcast[Int](), count=n_classes)
             var X_width = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             if X_width <= 0:
@@ -129,8 +127,7 @@ struct GaussianNB(CV, Copyable):
             var _var = f.read_bytes(4*n_classes*X_width)
             model._var = Matrix(n_classes, X_width, Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(_var.unsafe_ptr())))
             _ = _var
-            model._priors = List[Float32](capacity=n_classes)
-            model._priors.resize(n_classes, 0)
+            model._priors = List[Float32](length=n_classes, fill=0)
             unsafe_memcpy(dest=model._priors.unsafe_ptr(), src=f.read_bytes(4*n_classes).unsafe_ptr().unsafe_bitcast[Float32](), count=n_classes)
         return model^
 
@@ -187,8 +184,7 @@ struct MultinomialNB(CV, Copyable):
 
         # calculate feature probabilities and prior for each class
         self._class_probs = Matrix.zeros(len(self._classes), X.width)
-        self._priors = List[Float32](capacity=len(self._classes))
-        self._priors.resize(len(self._classes), 0.0)
+        self._priors = List[Float32](length=len(self._classes), fill=0.0)
 
         for i in range(len(self._classes)):
             if len(y_indices[i]) == 0:
@@ -242,14 +238,13 @@ struct MultinomialNB(CV, Copyable):
         with open(_path, "r") as f:
             var id = f.read_bytes(1)[0]
             if id < 1 or id > UInt8(MODEL_IDS.length-1):
-                raise Error('Input file with invalid metadata!')
+                raise Error('MultinomialNB.load: Input file with invalid metadata!')
             elif id != Self.MODEL_ID:
-                raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
+                raise Error('MultinomialNB.load: Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             var n_classes = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             if n_classes <= 0:
                 raise Error('MultinomialNB.load: corrupted model file (invalid class count)!')
-            model._classes = List[Int](capacity=n_classes)
-            model._classes.resize(n_classes, 0)
+            model._classes = List[Int](length=n_classes, fill=0)
             unsafe_memcpy(dest=model._classes.unsafe_ptr(), src=f.read_bytes(size_of[DType.int]()*n_classes).unsafe_ptr().unsafe_bitcast[Int](), count=n_classes)
             var X_width = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             if X_width <= 0:
@@ -257,8 +252,7 @@ struct MultinomialNB(CV, Copyable):
             var _class_probs = f.read_bytes(4*n_classes*X_width)
             model._class_probs = Matrix(n_classes, X_width, Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(_class_probs.unsafe_ptr())))
             _ = _class_probs
-            model._priors = List[Float32](capacity=n_classes)
-            model._priors.resize(n_classes, 0)
+            model._priors = List[Float32](length=n_classes, fill=0)
             unsafe_memcpy(dest=model._priors.unsafe_ptr(), src=f.read_bytes(4*n_classes).unsafe_ptr().unsafe_bitcast[Float32](), count=n_classes)
         return model^
 
@@ -319,8 +313,7 @@ struct BernoulliNB(CV, Copyable):
 
         # calculate per-feature Bernoulli probability and prior for each class
         self._feature_probs = Matrix.zeros(len(self._classes), X.width)
-        self._priors = List[Float32](capacity=len(self._classes))
-        self._priors.resize(len(self._classes), 0.0)
+        self._priors = List[Float32](length=len(self._classes), fill=0.0)
 
         for i in range(len(self._classes)):
             var n_c = Float32(len(y_indices[i]))
@@ -377,15 +370,14 @@ struct BernoulliNB(CV, Copyable):
         with open(_path, "r") as f:
             var id = f.read_bytes(1)[0]
             if id < 1 or id > UInt8(MODEL_IDS.length-1):
-                raise Error('Input file with invalid metadata!')
+                raise Error('BernoulliNB.load: Input file with invalid metadata!')
             elif id != Self.MODEL_ID:
-                raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
+                raise Error('BernoulliNB.load: Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             model.binarize = f.read_bytes(4).unsafe_ptr().unsafe_bitcast[Float32]()[]
             var n_classes = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             if n_classes <= 0:
                 raise Error('BernoulliNB.load: corrupted model file (invalid class count)!')
-            model._classes = List[Int](capacity=n_classes)
-            model._classes.resize(n_classes, 0)
+            model._classes = List[Int](length=n_classes, fill=0)
             unsafe_memcpy(dest=model._classes.unsafe_ptr(), src=f.read_bytes(size_of[DType.int]()*n_classes).unsafe_ptr().unsafe_bitcast[Int](), count=n_classes)
             var X_width = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             if X_width <= 0:
@@ -393,8 +385,7 @@ struct BernoulliNB(CV, Copyable):
             var _feature_probs = f.read_bytes(4*n_classes*X_width)
             model._feature_probs = Matrix(n_classes, X_width, Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(_feature_probs.unsafe_ptr())))
             _ = _feature_probs
-            model._priors = List[Float32](capacity=n_classes)
-            model._priors.resize(n_classes, 0)
+            model._priors = List[Float32](length=n_classes, fill=0)
             unsafe_memcpy(dest=model._priors.unsafe_ptr(), src=f.read_bytes(4*n_classes).unsafe_ptr().unsafe_bitcast[Float32](), count=n_classes)
         return model^
 

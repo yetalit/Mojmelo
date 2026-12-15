@@ -122,8 +122,7 @@ struct KDTreeNode[EUC: Bool](Copyable):
     def __init__(out self, dim: Int, metric: def(Float32) thin -> Float32):
         self.cut_dim = self.l = self.u = 0
         self.cut_val = self.cut_val_left = self.cut_val_right = 0.0
-        self.box = List[interval](capacity=dim)
-        self.box.resize(dim, interval(0.0, 0.0))
+        self.box = List[interval](length=dim, fill=interval(0.0, 0.0))
         self.left = None
         self.right = None
         self.metric = metric

@@ -2624,8 +2624,7 @@ def svm_decision_function(model: svm_model, x: Pointer[svm_node, MutUntrackedOri
         l = 1
     else:
         l = nr_class*(nr_class-1)//2
-    var dec_values = List[Float64](capacity=l)
-    dec_values.resize(l, 0)
+    var dec_values = List[Float64](length=l, fill=0)
     _ = svm_predict_values(model, x, Pointer[Float64, MutUntrackedOrigin](unsafe_from_address=Int(dec_values.unsafe_ptr())))
     return dec_values^
 

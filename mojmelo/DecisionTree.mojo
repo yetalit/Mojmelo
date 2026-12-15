@@ -287,8 +287,7 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                     var column = Matrix(len(indices), 1)
                     for i in range(len(indices)):
                         column.data.unsafe_offset(i)[] = X[indices[i], feat_idxs[idx]]
-                    var left_histogram = List[Int](capacity=num_classes)
-                    left_histogram.resize(num_classes, 0)
+                    var left_histogram = List[Int](length=num_classes, fill=0)
                     var right_histogram = histogram.copy()
                     var sorted_indices = column.argsort(indices_to_sort)
 
@@ -328,8 +327,7 @@ def _best_criteria(X: Matrix, indices: List[Int], _y: Matrix, weights: Matrix, f
                     var column = Matrix(len(indices), 1)
                     for i in range(len(indices)):
                         column.data.unsafe_offset(i)[] = X[indices[i], feat_idxs[idx]]
-                    var left_histogram = List[Int](capacity=num_classes)
-                    left_histogram.resize(num_classes, 0)
+                    var left_histogram = List[Int](length=num_classes, fill=0)
                     var right_histogram = histogram.copy()
                     var sorted_indices = column.argsort(indices_to_sort)
                     var n_left: Float32 = 0.0

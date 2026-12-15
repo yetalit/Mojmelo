@@ -1103,8 +1103,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def argmin(self, axis: Int) -> List[Int]:
         var vect: List[Int]
         if axis == 0:
-            vect = List[Int](capacity=self.width)
-            vect.resize(self.width, 0)
+            vect = List[Int](length=self.width, fill=0)
             if self.width < 512:
                 for i in range(self.width):
                     vect[i] = self['', i, unsafe=True].argmin()
@@ -1113,8 +1112,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
                     vect[i] = self['', i, unsafe=True].argmin()
                 parallelize(p0, self.width)
         else:
-            vect = List[Int](capacity=self.height)
-            vect.resize(self.height, 0)
+            vect = List[Int](length=self.height, fill=0)
             if self.height < 512:
                 for i in range(self.height):
                     vect[i] = self[i, unsafe=True].argmin()
@@ -1138,8 +1136,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def argmax(self, axis: Int) -> List[Int]:
         var vect: List[Int]
         if axis == 0:
-            vect = List[Int](capacity=self.width)
-            vect.resize(self.width, 0)
+            vect = List[Int](length=self.width, fill=0)
             if self.width < 512:
                 for i in range(self.width):
                     vect[i] = self['', i, unsafe=True].argmax()
@@ -1148,8 +1145,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
                     vect[i] = self['', i, unsafe=True].argmax()
                 parallelize(p0, self.width)
         else:
-            vect = List[Int](capacity=self.height)
-            vect.resize(self.height, 0)
+            vect = List[Int](length=self.height, fill=0)
             if self.height < 512:
                 for i in range(self.height):
                     vect[i] = self[i, unsafe=True].argmax()
@@ -1359,8 +1355,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     @inline(.always)
     def bincount(self) raises -> List[Int]:
         var max_val = Int(self.max())
-        var vect = List[Int](capacity=max_val + 1)
-        vect.resize(max_val + 1, 0)
+        var vect = List[Int](length=max_val + 1, fill=0)
 
         for i in range(self.size):
             vect[Int(self.data.unsafe_offset(i)[])] += 1
@@ -1369,8 +1364,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     @inline(.always)
     def bincount(self, weights: Matrix) raises -> List[Int]:
         var max_val = Int(self.max())
-        var vect = List[Int](capacity=max_val + 1)
-        vect.resize(max_val + 1, 0)
+        var vect = List[Int](length=max_val + 1, fill=0)
 
         for i in range(self.size):
             vect[Int(self.data.unsafe_offset(i)[])] += Int(weights.data.unsafe_offset(i)[])
@@ -1444,8 +1438,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def rand_choice(arang: Int, size: Int, replace: Bool = True, seed: Bool = True) raises -> List[Int]:
         if seed:
             random.seed()
-        var result = List[Int](capacity=size)
-        result.resize(size, 0)
+        var result = List[Int](length=size, fill=0)
         if replace:
             random.randint(result.unsafe_ptr(), size, 0, arang - 1)
         else:
@@ -1518,8 +1511,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
 
     @inline(.always)
     def _elemwise_scalar_cmp[func: def[dtype: DType, width: Int](SIMD[dtype, width],SIMD[dtype, width]) thin->SIMD[DType.bool, width]](self, rhs: Float32) -> List[Scalar[DType.bool]]:
-        var result = List[Scalar[DType.bool]](capacity=self.size)
-        result.resize(self.size, 0)
+        var result = List[Scalar[DType.bool]](length=self.size, fill=0)
         if self.size < 524288:
             def convert[simd_width: Int](idx: Int) {mut result, self, rhs}:
                 result.unsafe_ptr().unsafe_store(idx, func(self.data.unsafe_load[width=simd_width](idx), rhs))
@@ -1535,8 +1527,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
 
     @inline(.always)
     def _elemwise_matrix_cmp[func: def[dtype: DType, width: Int](SIMD[dtype, width],SIMD[dtype, width]) thin->SIMD[DType.bool, width]](self, rhs: Self) -> List[Scalar[DType.bool]]:
-        var result = List[Scalar[DType.bool]](capacity=self.size)
-        result.resize(self.size, 0)
+        var result = List[Scalar[DType.bool]](length=self.size, fill=0)
         if self.size < 524288:
             def convert[simd_width: Int](idx: Int) {mut result, self, rhs}:
                 result.unsafe_ptr().unsafe_store(idx, func(self.data.unsafe_load[width=simd_width](idx), rhs.data.unsafe_load(idx)))

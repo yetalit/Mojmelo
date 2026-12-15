@@ -14,8 +14,7 @@ struct UnionFind:
     @inline(.always)
     def __init__(out self, size: Int) raises:
         self.parent = fill_indices_list(size)
-        self.rank = List[Int](capacity=size)
-        self.rank.resize(size, 0)
+        self.rank = List[Int](length=size, fill=0)
 
     @inline(.always)
     def find(mut self, x: Int) -> Int:
@@ -85,34 +84,25 @@ struct HDBSCANBoruvka:
         self.alpha = alpha
         self.num_components = self.n
 
-        self.candidate_point = List[Int](capacity=self.n)
-        self.candidate_point.resize(self.n, -1)
-        self.candidate_neighbor = List[Int](capacity=self.n)
-        self.candidate_neighbor.resize(self.n, -1)
-        self.candidate_dist = List[Scalar[DType.float32]](capacity=self.n)
-        self.candidate_dist.resize(self.n, math.inf[DType.float32]())
+        self.candidate_point = List[Int](length=self.n, fill=-1)
+        self.candidate_neighbor = List[Int](length=self.n, fill=-1)
+        self.candidate_dist = List[Scalar[DType.float32]](length=self.n, fill=math.inf[DType.float32]())
 
-        self.component_bound = List[Scalar[DType.float32]](capacity=self.n)
-        self.component_bound.resize(self.n, math.inf[DType.float32]())
+        self.component_bound = List[Scalar[DType.float32]](length=self.n, fill=math.inf[DType.float32]())
 
         self.u_f = UnionFind(self.n)
-        self.u_f_finds = List[Int](capacity=self.n)
-        self.u_f_finds.resize(self.n, 0)
+        self.u_f_finds = List[Int](length=self.n, fill=0)
 
         self.edges = Matrix(self.tree[].n - 1, 3)
         self.num_edges = 0
 
         self.component_of_point = fill_indices_list(self.n)
-        self.component_of_node = List[Int](capacity=len(t[].nodes))
-        self.component_of_node.resize(len(t[].nodes), -1)
-        self.component_remap = List[Int](capacity=self.n)
-        self.component_remap.resize(self.n, -1)
+        self.component_of_node = List[Int](length=len(t[].nodes), fill=-1)
+        self.component_remap = List[Int](length=self.n, fill=-1)
 
     def initialize_from_knn(mut self) raises:
-        var edge_j = List[Int](capacity=self.n)
-        var edge_d = List[Float32](capacity=self.n)
-        edge_j.resize(self.n, -1)
-        edge_d.resize(self.n, math.inf[DType.float32]())
+        var edge_j = List[Int](length=self.n, fill=-1)
+        var edge_d = List[Float32](length=self.n, fill=math.inf[DType.float32]())
 
         var k = self.tree[].k
 
@@ -331,10 +321,8 @@ struct HDBSCANBoruvka:
         # achieved it.
 
         # best_i[comp] = point index that achieved component_bound[comp]
-        var best_i   = List[Int](capacity=self.n)
-        var best_nbr = List[Int](capacity=self.n)
-        best_i.resize(self.n, -1)
-        best_nbr.resize(self.n, -1)
+        var best_i   = List[Int](length=self.n, fill=-1)
+        var best_nbr = List[Int](length=self.n, fill=-1)
 
         for i in range(self.n):
             # candidate_point[i] is set to i only when a neighbor was found
