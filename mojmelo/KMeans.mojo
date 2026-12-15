@@ -1,6 +1,6 @@
 from mojmelo.linalg.Matrix import Matrix
-from mojmelo.linalg.utils import elemwise_matrix, add, dot_unrolled, _check_finite
-from mojmelo.utils.utils import euclidean_distance, squared_euclidean_distance, MODEL_IDS
+from mojmelo.linalg.utils import elemwise_matrix, add, _check_finite
+from mojmelo.utils.utils import euclidean_distance, MODEL_IDS
 from std import math, random
 from std.algorithm import vectorize
 from mojmelo.utils.algorithm import parallelize
@@ -89,18 +89,17 @@ struct KMeans(Copyable):
         var X_ = X - self.X_mean
 
         self._centroids = self._initial_centroids(X_)
-        var X_norms = X_.ele_mul(X_).sum(axis=1)
         var dist_from_centroids = Matrix(X.height, self.k)
 
         self.labels = List[Int](length=X.height, fill=0)
-        self._create_labels(dist_from_centroids, X_, X_norms)
+        self._create_labels(dist_from_centroids, X_)
         var centroids_old = self._centroids
         var labels_old = self.labels.copy()
         var inertia_old = self.inertia
 
         for i in range(self.max_iters):
             self._centroids = self._get_centroids(dist_from_centroids, X_)
-            self._create_labels(dist_from_centroids, X_, X_norms)
+            self._create_labels(dist_from_centroids, X_)
             if self._is_converged(dist_from_centroids, centroids_old, labels_old, inertia_old):
                 break
             centroids_old = self._centroids
@@ -117,7 +116,6 @@ struct KMeans(Copyable):
             var label = self.labels[idx]
             self.inertia += dist_from_centroids[idx, label]
             cluster_sizes.data.unsafe_offset(label)[] += 1.0
-            # write directly into centroid row pointer
             var c_ptr = centroids.data.unsafe_offset(label * X.width)
             var x_ptr = X.data.unsafe_offset(idx * X.width)
             elemwise_matrix[DType.float32, centroids.simd_width, add](c_ptr, c_ptr, x_ptr, X.width)
@@ -148,18 +146,7 @@ struct KMeans(Copyable):
                 var dist_from_centroids = Matrix(X.height, self.k)
                 for i in range(self.k):
                     # Compute distances to the nearest centroid
-                    var c_ptr = candidate_centroids[idc].data.unsafe_offset(i * X.width)
-
-                    def p(row: Int) {X, c_ptr, mut dist_from_centroids, i}:
-                        var x_ptr = X.data.unsafe_offset(row * X.width)
-                        var acc: Float32 = 0.0
-
-                        def sq[simd_width: Int](col: Int) {x_ptr, c_ptr, mut acc}:
-                            var d = x_ptr.unsafe_load[width=simd_width](col) - c_ptr.unsafe_load[width=simd_width](col)
-                            acc += (d * d).reduce_add()
-                        vectorize[Matrix.simd_width](X.width, sq)
-                        dist_from_centroids.store[1](row, i, acc)
-                    parallelize(p, X.height)
+                    _sq_dists(X, candidate_centroids[idc], i, dist_from_centroids, i)
                 inertia_values.data.unsafe_offset(idc)[] = dist_from_centroids.min(axis=1).sum()
         else:
             # Initialize centroids using KMeans++
@@ -175,7 +162,7 @@ struct KMeans(Copyable):
         var X_ = X - self.X_mean
         var dist_from_centroids = Matrix(X_.height, self.k)
         for idc in range(self.k):
-            dist_from_centroids['', idc] = squared_euclidean_distance(X_, self._centroids[idc], 1)
+            _sq_dists(X_, self._centroids, idc, dist_from_centroids, idc)
         return dist_from_centroids.argmin(axis=1)
 
     def fit_predict(mut self, X: Matrix) raises -> List[Int]:
@@ -230,26 +217,15 @@ struct KMeans(Copyable):
             candidate_centroids[idc][0] = X[Int(random.random_ui64(0, UInt64(X.height - 1)))]
 
             var min_distances = Matrix.full(X.height, 1, math.inf[DType.float32]())
+            var dists = Matrix(X.height, 1)
 
-            for i in range(1, self.k):
-                # squared euclidean
-                var dists = Matrix(X.height, 1)
-                var c_ptr = candidate_centroids[idc].data.unsafe_offset((i - 1) * X.width)
-
-                def p(row: Int) {imm}:
-                    var x_ptr = X.data.unsafe_offset(row * X.width)
-                    var acc: Float32 = 0.0
-
-                    def sq[simd_width: Int](col: Int) {x_ptr, c_ptr, mut acc}:
-                        var d = x_ptr.unsafe_load[width=simd_width](col) - c_ptr.unsafe_load[width=simd_width](col)
-                        acc += (d * d).reduce_add()
-                    vectorize[Matrix.simd_width](X.width, sq)
-                    dists.data.unsafe_offset(row)[] = acc
-                parallelize(p, X.height)
-
+            for i in range(1, self.k + 1):
+                _sq_dists(X, candidate_centroids[idc], i - 1, dists, 0)
                 for row in range(X.height):
                     if dists.data.unsafe_offset(row)[] < min_distances.data.unsafe_offset(row)[]:
                         min_distances.data.unsafe_offset(row)[] = dists.data.unsafe_offset(row)[]
+                if i == self.k:
+                    break
                 var total = min_distances.sum()
                 var rand_prob = random.random_float64().cast[DType.float32]() * total
                 var cumsum: Float32 = 0.0
@@ -258,42 +234,16 @@ struct KMeans(Copyable):
                     if cumsum >= rand_prob:
                         candidate_centroids[idc][i] = X[idp]
                         break
-
-            var dists_last = Matrix(X.height, 1)
-            var c_ptr_last = candidate_centroids[idc].data.unsafe_offset((self.k - 1) * X.width)
-
-            def p_last(row: Int) {imm}:
-                var x_ptr = X.data.unsafe_offset(row * X.width)
-                var acc: Float32 = 0.0
-
-                def sq_last[simd_width: Int](col: Int) {x_ptr, c_ptr_last, mut acc}:
-                    var d = x_ptr.unsafe_load[width=simd_width](col) - c_ptr_last.unsafe_load[width=simd_width](col)
-                    acc += (d * d).reduce_add()
-                vectorize[X.simd_width](X.width, sq_last)
-                dists_last.data.unsafe_offset(row)[] = acc
-            parallelize(p_last, X.height)
-            for row in range(X.height):
-                if dists_last.data.unsafe_offset(row)[] < min_distances.data.unsafe_offset(row)[]:
-                    min_distances.data.unsafe_offset(row)[] = dists_last.data.unsafe_offset(row)[]
             inertia_values.data.unsafe_offset(idc)[] = min_distances.sum()
 
     @inline(.always)
-    def _create_labels(mut self, mut dist_from_centroids: Matrix, X: Matrix, X_norms: Matrix) raises:
-        var C_norms = self._centroids.ele_mul(self._centroids).sum(axis=1)
-
-        def p(row: Int) {X, mut self, X_norms, C_norms, mut dist_from_centroids}:
+    def _create_labels(mut self, mut dist_from_centroids: Matrix, X: Matrix) raises:
+        def p(row: Int) {X, mut self, mut dist_from_centroids}:
             var best = 0
             var best_dist: Float32 = math.inf[DType.float32]()
 
-            var x_ptr = X.data.unsafe_offset(row * X.width)
-
             for i in range(self.k):
-                var c_ptr = self._centroids.data.unsafe_offset(i * X.width)
-
-                var dot = dot_unrolled[DType.float32, X.simd_width](x_ptr, c_ptr, X.width).cast[DType.float64]()
-
-                var dist = (X_norms.data.unsafe_offset(row)[].cast[DType.float64]() -
-                            2.0 * dot + C_norms.data.unsafe_offset(i)[].cast[DType.float64]()).cast[DType.float32]()
+                var dist = _sq_dist(X, row, self._centroids, i)
                 dist_from_centroids.store[1](row, i, dist)
 
                 if dist < best_dist:
@@ -302,3 +252,20 @@ struct KMeans(Copyable):
 
             self.labels[row] = best
         parallelize(p, X.height)
+
+@inline(.always)
+def _sq_dist(X: Matrix, row: Int, C: Matrix, c_row: Int) -> Float32:
+    var x_ptr = X.data.unsafe_offset(row * X.width)
+    var c_ptr = C.data.unsafe_offset(c_row * X.width)
+    var acc = 0.0
+
+    def sq[simd_width: Int](col: Int) {x_ptr, c_ptr, mut acc}:
+        var d = x_ptr.unsafe_load[width=simd_width](col) - c_ptr.unsafe_load[width=simd_width](col)
+        acc += (d * d).reduce_add().cast[DType.float64]()
+    vectorize[Matrix.simd_width](X.width, sq)
+    return acc.cast[DType.float32]()
+
+def _sq_dists(X: Matrix, C: Matrix, c_row: Int, mut out: Matrix, out_col: Int):
+    def p(row: Int) {X, C, c_row, mut out, out_col}:
+        out.store[1](row, out_col, _sq_dist(X, row, C, c_row))
+    parallelize(p, X.height)
