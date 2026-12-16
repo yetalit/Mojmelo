@@ -112,9 +112,12 @@ struct HDBSCANBoruvka:
                 if nb == i:
                     continue
                 if self.tree[].core_dist.unsafe_offset(i)[] >= self.tree[].core_dist.unsafe_offset(nb)[]:
-                    edge_j[i] = nb
-                    edge_d[i] = max(self.tree[].core_dist.unsafe_offset(i)[],
-                                    self.tree[].knn_dist.unsafe_offset(i * k + j)[])
+                    var d2 = self.tree[].knn_dist.unsafe_offset(i * k + j)[]
+                    if self.alpha != 1.0:
+                        d2 /= (self.alpha * self.alpha)
+                    if d2 <= self.tree[].core_dist.unsafe_offset(i)[]:
+                        edge_j[i] = nb
+                        edge_d[i] = self.tree[].core_dist.unsafe_offset(i)[]
                     break
         parallelize(find_edge, self.n)
 
@@ -218,6 +221,8 @@ struct HDBSCANBoruvka:
             nd[].radius,
             self.dim
         )
+        if self.alpha != 1.0:
+            lb2 /= (self.alpha * self.alpha)
         # Apply core distance floor: effective lb for mutual reachability
         var lb_mr = max(max(lb2, core_p), Float32(0))
         if lb_mr >= heap_dist.unsafe_offset(0)[]:

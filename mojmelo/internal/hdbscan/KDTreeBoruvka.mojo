@@ -165,6 +165,8 @@ struct KDTreeBoruvka:
     @inline(.always)
     def __deinit__(deinit self):
         self.core_dist.unsafe_free()
+        self.knn_idx.unsafe_free()
+        self.knn_dist.unsafe_free()
         self._center_arena.unsafe_free()
 
     @inline(.always)

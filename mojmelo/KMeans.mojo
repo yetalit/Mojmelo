@@ -181,10 +181,7 @@ struct KMeans(Copyable):
         if n_chunks > 1:
             parallelize(r, k)
 
-        var total = 0.0
-        for ch in range(n_chunks):
-            total += part_inertia[ch]
-        self.inertia = total.cast[DType.float32]()
+        self.inertia = reduction.sum(Span(unsafe_ptr=part_inertia.unsafe_ptr(), length=n_chunks)).cast[DType.float32]()
 
     def _update_centroids(self, mut sums: Matrix, mut sizes: List[Int], min_dist: List[Float32], X: Matrix) raises -> Matrix:
         """Turn the accumulated sums (rows [0, k) of `sums`) into centroids.
