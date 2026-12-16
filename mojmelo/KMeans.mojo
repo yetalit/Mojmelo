@@ -1,9 +1,9 @@
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.linalg.utils import elemwise_matrix, add, _check_finite
-from mojmelo.utils.algorithm import reduction
 from mojmelo.utils.utils import euclidean_distance, MODEL_IDS
 from std import math, random
 from std.algorithm import vectorize
+from std.runtime import parallelism_level
 from mojmelo.utils.algorithm import parallelize
 
 struct KMeans(Copyable):
@@ -89,77 +89,138 @@ struct KMeans(Copyable):
         var X_ = X - self.X_mean
 
         self._centroids = self._initial_centroids(X_)
-        var dist_from_centroids = Matrix(X.height, self.k)
 
         self.labels = List[Int](length=X.height, fill=0)
-        self._create_labels(dist_from_centroids, X_)
-        self.inertia = self._compute_inertia(dist_from_centroids)
+        # Distance of each sample to its assigned centroid.
+        var min_dist = List[Float32](length=X.height, fill=0.0)
+        # Per-chunk partial sums/sizes; after each pass rows [0, k) / entries [0, k) hold the totals.
+        var part_sums = Matrix(0, 0)
+        var part_sizes = List[Int]()
+
+        # One fused pass: assign labels, record min distances + inertia, accumulate cluster sums.
+        # After it, (labels, min_dist, inertia, sums) all correspond to `self._centroids`.
+        self._assign_accumulate(X_, min_dist, part_sums, part_sizes)
         var centroids_old = self._centroids
         var labels_old = self.labels.copy()
         var inertia_old = self.inertia
 
         for _ in range(self.max_iters):
-            self._centroids = self._get_centroids(dist_from_centroids, X_)
-            self._create_labels(dist_from_centroids, X_)
-            self.inertia = self._compute_inertia(dist_from_centroids)
+            self._centroids = self._update_centroids(part_sums, part_sizes, min_dist, X_)
+            self._assign_accumulate(X_, min_dist, part_sums, part_sizes)
             if self._is_converged(centroids_old, labels_old, inertia_old):
                 break
             centroids_old = self._centroids
             labels_old = self.labels.copy()
             inertia_old = self.inertia
 
-    def _compute_inertia(self, dist_from_centroids: Matrix) raises -> Float32:
-        """Sum of squared distances of each sample to its assigned centroid (float64 accumulation)."""
-        var inertia = 0.0
-        for idx in range(dist_from_centroids.height):
-            inertia += dist_from_centroids[idx, self.labels[idx]].cast[DType.float64]()
-        return inertia.cast[DType.float32]()
+    def _assign_accumulate(mut self, X: Matrix, mut min_dist: List[Float32], mut part_sums: Matrix, mut part_sizes: List[Int]) raises:
+        """Assign every sample to its nearest centroid and, in the same pass over X,
+        accumulate per-cluster sums and sizes.
 
-    def _get_centroids(self, dist_from_centroids: Matrix, X: Matrix) raises -> Matrix:
-        var centroids = Matrix.zeros(self.k, X.width)
-        var cluster_sizes = List[Int](length=self.k, fill=0)
-        for idx in range(X.height):
-            var label = self.labels[idx]
-            cluster_sizes[label] += 1
-            var c_ptr = centroids.data.unsafe_offset(label * X.width)
-            var x_ptr = X.data.unsafe_offset(idx * X.width)
-            elemwise_matrix[DType.float32, centroids.simd_width, add](c_ptr, c_ptr, x_ptr, X.width)
+        Rows are split into contiguous chunks; each chunk owns a private (k x width) block of
+        `part_sums` / k-sized block of `part_sizes`, so the parallel pass needs no locks.
+        The blocks are then reduced into block 0 (rows [0, k)), which is what
+        `_update_centroids` reads. Also sets `self.labels`, `min_dist` and `self.inertia`.
+        """
+        var n = X.height
+        var k = self.k
+        var width = X.width
+        var n_chunks = min(parallelism_level(), max(1, n // 512))
+        var rows_per_chunk = (n + n_chunks - 1) // n_chunks
 
-        # Relocate empty clusters: move each one onto the sample that is farthest from
-        # its currently assigned centroid (taken only from clusters that keep >= 1 member).
-        var taken = List[Bool](length=X.height, fill=False)
+        part_sums = Matrix.zeros(n_chunks * k, width)
+        part_sizes = List[Int](length=n_chunks * k, fill=0)
+        var part_inertia = List[Float64](length=n_chunks, fill=0.0)
+
+        def p(chunk: Int) {X, mut self, mut min_dist, mut part_sums, mut part_sizes, mut part_inertia, rows_per_chunk, k, width}:
+            var start = chunk * rows_per_chunk
+            var end = min(start + rows_per_chunk, X.height)
+            var acc = 0.0
+            for row in range(start, end):
+                var best = 0
+                var best_dist: Float32 = math.inf[DType.float32]()
+                for i in range(k):
+                    var dist = _sq_dist(X, row, self._centroids, i)
+                    if dist < best_dist:
+                        best_dist = dist
+                        best = i
+                self.labels[row] = best
+                min_dist[row] = best_dist
+                acc += best_dist.cast[DType.float64]()
+                var slot = chunk * k + best
+                part_sizes[slot] += 1
+                var c_ptr = part_sums.data.unsafe_offset(slot * width)
+                var x_ptr = X.data.unsafe_offset(row * width)
+                elemwise_matrix[DType.float32, Matrix.simd_width, add](c_ptr, c_ptr, x_ptr, width)
+            part_inertia[chunk] = acc
+
+        parallelize(p, n_chunks)
+
+        # Reduce the per-chunk partials into block 0, parallel over clusters.
+        def r(c: Int) {mut part_sums, mut part_sizes, n_chunks, k, width}:
+            var dst = part_sums.data.unsafe_offset(c * width)
+            for ch in range(1, n_chunks):
+                var slot = ch * k + c
+                var src = part_sums.data.unsafe_offset(slot * width)
+                elemwise_matrix[DType.float32, Matrix.simd_width, add](dst, dst, src, width)
+                part_sizes[c] += part_sizes[slot]
+
+        if n_chunks > 1:
+            parallelize(r, k)
+
+        var total = 0.0
+        for ch in range(n_chunks):
+            total += part_inertia[ch]
+        self.inertia = total.cast[DType.float32]()
+
+    def _update_centroids(self, mut sums: Matrix, mut sizes: List[Int], min_dist: List[Float32], X: Matrix) raises -> Matrix:
+        """Turn the accumulated sums (rows [0, k) of `sums`) into centroids.
+
+        Empty clusters are relocated onto the sample farthest from its assigned centroid
+        (taken only from clusters that keep >= 1 member); the donor's sum is adjusted so
+        its mean stays exact.
+        """
+        var width = X.width
+
+        var any_empty = False
         for c in range(self.k):
-            if cluster_sizes[c] > 0:
-                continue
-            var far_idx = -1
-            var far_dist: Float32 = -1.0
-            for idx in range(X.height):
-                var lbl = self.labels[idx]
-                if taken[idx] or cluster_sizes[lbl] <= 1:
+            if sizes[c] == 0:
+                any_empty = True
+                break
+
+        if any_empty:
+            var taken = List[Bool](length=X.height, fill=False)
+            for c in range(self.k):
+                if sizes[c] > 0:
                     continue
-                var d = dist_from_centroids[idx, lbl]
-                if d > far_dist:
-                    far_dist = d
-                    far_idx = idx
-            if far_idx < 0:
-                continue  # cannot happen while n >= k, kept as a safe guard
-            var donor = self.labels[far_idx]
-            taken[far_idx] = True
-            cluster_sizes[donor] -= 1
-            cluster_sizes[c] = 1
-            # Remove the point from the donor's running sum and make it the new cluster's sum.
-            for j in range(X.width):
-                var v = X.load[1](far_idx, j)
-                centroids.store[1](donor, j, centroids.load[1](donor, j) - v)
-                centroids.store[1](c, j, v)
+                var far_idx = -1
+                var far_dist: Float32 = -1.0
+                for idx in range(X.height):
+                    if taken[idx] or sizes[self.labels[idx]] <= 1:
+                        continue
+                    var d = min_dist[idx]
+                    if d > far_dist:
+                        far_dist = d
+                        far_idx = idx
+                if far_idx < 0:
+                    continue  # cannot happen while n >= k, kept as a safe guard
+                var donor = self.labels[far_idx]
+                taken[far_idx] = True
+                sizes[donor] -= 1
+                sizes[c] = 1
+                for j in range(width):
+                    var v = X.load[1](far_idx, j)
+                    sums.store[1](donor, j, sums.load[1](donor, j) - v)
+                    sums.store[1](c, j, v)
 
-        # Sums -> means
+        # Sums -> means.
+        var centroids = Matrix.zeros(self.k, width)
         for c in range(self.k):
-            var size = cluster_sizes[c]
-            if size > 1:
+            var size = sizes[c]
+            if size > 0:
                 var s = Float32(size)
-                for j in range(X.width):
-                    centroids.store[1](c, j, centroids.load[1](c, j) / s)
+                for j in range(width):
+                    centroids.store[1](c, j, sums.load[1](c, j) / s)
         return centroids^
 
     @inline(.always)
@@ -174,15 +235,16 @@ struct KMeans(Copyable):
         var candidate_centroids = List[Matrix]()
         var inertia_values = Matrix(1, self.n_centroid_init)
         if self.init == 'random':
+            var dists = Matrix(X.height, 1)
             for idc in range(self.n_centroid_init):
                 candidate_centroids.append(X[Matrix.rand_choice(X.height, self.k, replace=False, seed = False)])
-                var dist_from_centroids = Matrix(X.height, self.k)
+                # Running minimum distance to the nearest centroid.
+                var min_distances = Matrix.full(X.height, 1, math.inf[DType.float32]())
+                var total = 0.0
                 for i in range(self.k):
-                    # Compute distances to the nearest centroid
-                    _sq_dists(X, candidate_centroids[idc], i, dist_from_centroids, i)
-                var min_dists = Span(unsafe_ptr=dist_from_centroids.min(axis=1).cast_ptr[DType.float64](), length=X.height)
-                inertia_values.data.unsafe_offset(idc)[] = reduction.sum(min_dists).cast[DType.float32]()
-                min_dists.unsafe_ptr().unsafe_free()
+                    _sq_dists(X, candidate_centroids[idc], i, dists, 0)
+                    total = _update_min_dists(dists, min_distances)
+                inertia_values.data.unsafe_offset(idc)[] = total.cast[DType.float32]()
         else:
             # Initialize centroids using KMeans++
             self._kmeans_plus_plus(X, candidate_centroids, inertia_values)
@@ -253,15 +315,11 @@ struct KMeans(Copyable):
 
             var min_distances = Matrix.full(X.height, 1, math.inf[DType.float32]())
             var dists = Matrix(X.height, 1)
+            var total = 0.0
 
             for i in range(1, self.k + 1):
                 _sq_dists(X, candidate_centroids[idc], i - 1, dists, 0)
-                var total = 0.0
-                def minimum[simd_width: Int](idx: Int) {dists, mut min_distances, mut total}:
-                    var m = min(min_distances.data.unsafe_load[simd_width](idx), dists.data.unsafe_load[simd_width](idx))
-                    min_distances.data.unsafe_store[simd_width](idx, m)
-                    total += m.reduce_add().cast[DType.float64]()
-                vectorize[Matrix.simd_width](X.height, minimum)
+                total = _update_min_dists(dists, min_distances)
                 if i == self.k:
                     break
 
@@ -288,24 +346,18 @@ struct KMeans(Copyable):
                     # points): a duplicate centroid is unavoidable, pick any point.
                     chosen = Int(random.random_ui64(0, UInt64(X.height - 1)))
                 candidate_centroids[idc][i] = X[chosen]
-            inertia_values.data.unsafe_offset(idc)[] = min_distances.sum()
+            # `total` is the sum of min distances after all k centroids were placed.
+            inertia_values.data.unsafe_offset(idc)[] = total.cast[DType.float32]()
 
-    @inline(.always)
-    def _create_labels(mut self, mut dist_from_centroids: Matrix, X: Matrix) raises:
-        def p(row: Int) {X, mut self, mut dist_from_centroids}:
-            var best = 0
-            var best_dist: Float32 = math.inf[DType.float32]()
-
-            for i in range(self.k):
-                var dist = _sq_dist(X, row, self._centroids, i)
-                dist_from_centroids.store[1](row, i, dist)
-
-                if dist < best_dist:
-                    best_dist = dist
-                    best = i
-
-            self.labels[row] = best
-        parallelize(p, X.height)
+def _update_min_dists(dists: Matrix, mut min_distances: Matrix) -> Float64:
+    """min_distances = elementwise min(min_distances, dists); returns the new sum (float64)."""
+    var total = 0.0
+    def minimum[simd_width: Int](idx: Int) {dists, mut min_distances, mut total}:
+        var m = min(min_distances.data.unsafe_load[simd_width](idx), dists.data.unsafe_load[simd_width](idx))
+        min_distances.data.unsafe_store[simd_width](idx, m)
+        total += m.reduce_add().cast[DType.float64]()
+    vectorize[Matrix.simd_width](dists.height, minimum)
+    return total
 
 @inline(.always)
 def _sq_dist(X: Matrix, row: Int, C: Matrix, c_row: Int) -> Float32:
