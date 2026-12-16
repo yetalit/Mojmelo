@@ -1,5 +1,6 @@
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.linalg.utils import elemwise_matrix, add, _check_finite
+from mojmelo.utils.algorithm import reduction
 from mojmelo.utils.utils import euclidean_distance, MODEL_IDS
 from std import math, random
 from std.algorithm import vectorize
@@ -69,7 +70,6 @@ struct KMeans(Copyable):
             random.seed(self.random_state)
         else:
             random.seed()
-        self.inertia = 0.0
 
         # Mean centering
         self.X_mean = Matrix.zeros(1, X.width)
@@ -93,48 +93,81 @@ struct KMeans(Copyable):
 
         self.labels = List[Int](length=X.height, fill=0)
         self._create_labels(dist_from_centroids, X_)
+        self.inertia = self._compute_inertia(dist_from_centroids)
         var centroids_old = self._centroids
         var labels_old = self.labels.copy()
         var inertia_old = self.inertia
 
-        for i in range(self.max_iters):
+        for _ in range(self.max_iters):
             self._centroids = self._get_centroids(dist_from_centroids, X_)
             self._create_labels(dist_from_centroids, X_)
-            if self._is_converged(dist_from_centroids, centroids_old, labels_old, inertia_old):
+            self.inertia = self._compute_inertia(dist_from_centroids)
+            if self._is_converged(centroids_old, labels_old, inertia_old):
                 break
             centroids_old = self._centroids
             labels_old = self.labels.copy()
             inertia_old = self.inertia
-            if i == self.max_iters - 1:
-                self.inertia = dist_from_centroids.min(axis=1).sum()
 
-    def _get_centroids(mut self, dist_from_centroids: Matrix, X: Matrix) raises -> Matrix:
+    def _compute_inertia(self, dist_from_centroids: Matrix) raises -> Float32:
+        """Sum of squared distances of each sample to its assigned centroid (float64 accumulation)."""
+        var inertia = 0.0
+        for idx in range(dist_from_centroids.height):
+            inertia += dist_from_centroids[idx, self.labels[idx]].cast[DType.float64]()
+        return inertia.cast[DType.float32]()
+
+    def _get_centroids(self, dist_from_centroids: Matrix, X: Matrix) raises -> Matrix:
         var centroids = Matrix.zeros(self.k, X.width)
-        var cluster_sizes = Matrix.zeros(self.k, 1)
-        self.inertia = 0.0
+        var cluster_sizes = List[Int](length=self.k, fill=0)
         for idx in range(X.height):
             var label = self.labels[idx]
-            self.inertia += dist_from_centroids[idx, label]
-            cluster_sizes.data.unsafe_offset(label)[] += 1.0
+            cluster_sizes[label] += 1
             var c_ptr = centroids.data.unsafe_offset(label * X.width)
             var x_ptr = X.data.unsafe_offset(idx * X.width)
             elemwise_matrix[DType.float32, centroids.simd_width, add](c_ptr, c_ptr, x_ptr, X.width)
-        return centroids / cluster_sizes.where(cluster_sizes == 0.0, 1.0, cluster_sizes)
+
+        # Relocate empty clusters: move each one onto the sample that is farthest from
+        # its currently assigned centroid (taken only from clusters that keep >= 1 member).
+        var taken = List[Bool](length=X.height, fill=False)
+        for c in range(self.k):
+            if cluster_sizes[c] > 0:
+                continue
+            var far_idx = -1
+            var far_dist: Float32 = -1.0
+            for idx in range(X.height):
+                var lbl = self.labels[idx]
+                if taken[idx] or cluster_sizes[lbl] <= 1:
+                    continue
+                var d = dist_from_centroids[idx, lbl]
+                if d > far_dist:
+                    far_dist = d
+                    far_idx = idx
+            if far_idx < 0:
+                continue  # cannot happen while n >= k, kept as a safe guard
+            var donor = self.labels[far_idx]
+            taken[far_idx] = True
+            cluster_sizes[donor] -= 1
+            cluster_sizes[c] = 1
+            # Remove the point from the donor's running sum and make it the new cluster's sum.
+            for j in range(X.width):
+                var v = X.load[1](far_idx, j)
+                centroids.store[1](donor, j, centroids.load[1](donor, j) - v)
+                centroids.store[1](c, j, v)
+
+        # Sums -> means
+        for c in range(self.k):
+            var size = cluster_sizes[c]
+            if size > 1:
+                var s = Float32(size)
+                for j in range(X.width):
+                    centroids.store[1](c, j, centroids.load[1](c, j) / s)
+        return centroids^
 
     @inline(.always)
-    def _is_converged(mut self, dist_from_centroids: Matrix, centroids_old: Matrix, 
-                    labels_old: List[Int], inertia_old: Float32) raises -> Bool:
+    def _is_converged(self, centroids_old: Matrix, labels_old: List[Int], inertia_old: Float32) raises -> Bool:
         if self.converge == 'centroid':
-            if euclidean_distance(centroids_old, self._centroids) <= self.tol:
-                self.inertia = dist_from_centroids.min(axis=1).sum()
-                return True
-            return False
+            return euclidean_distance(centroids_old, self._centroids) <= self.tol
         if self.converge == 'inertia':
-            if abs(inertia_old - self.inertia) <= self.tol:
-                self._centroids = centroids_old
-                self.labels = labels_old.copy()
-                return True
-            return False
+            return abs(inertia_old - self.inertia) <= self.tol
         return labels_old == self.labels
 
     def _initial_centroids(self, X: Matrix) raises -> Matrix:
@@ -147,7 +180,9 @@ struct KMeans(Copyable):
                 for i in range(self.k):
                     # Compute distances to the nearest centroid
                     _sq_dists(X, candidate_centroids[idc], i, dist_from_centroids, i)
-                inertia_values.data.unsafe_offset(idc)[] = dist_from_centroids.min(axis=1).sum()
+                var min_dists = Span(unsafe_ptr=dist_from_centroids.min(axis=1).cast_ptr[DType.float64](), length=X.height)
+                inertia_values.data.unsafe_offset(idc)[] = reduction.sum(min_dists).cast[DType.float32]()
+                min_dists.unsafe_ptr().unsafe_free()
         else:
             # Initialize centroids using KMeans++
             self._kmeans_plus_plus(X, candidate_centroids, inertia_values)
@@ -221,19 +256,38 @@ struct KMeans(Copyable):
 
             for i in range(1, self.k + 1):
                 _sq_dists(X, candidate_centroids[idc], i - 1, dists, 0)
-                for row in range(X.height):
-                    if dists.data.unsafe_offset(row)[] < min_distances.data.unsafe_offset(row)[]:
-                        min_distances.data.unsafe_offset(row)[] = dists.data.unsafe_offset(row)[]
+                var total = 0.0
+                def minimum[simd_width: Int](idx: Int) {dists, mut min_distances, mut total}:
+                    var m = min(min_distances.data.unsafe_load[simd_width](idx), dists.data.unsafe_load[simd_width](idx))
+                    min_distances.data.unsafe_store[simd_width](idx, m)
+                    total += m.reduce_add().cast[DType.float64]()
+                vectorize[Matrix.simd_width](X.height, minimum)
                 if i == self.k:
                     break
-                var total = min_distances.sum()
-                var rand_prob = random.random_float64().cast[DType.float32]() * total
-                var cumsum: Float32 = 0.0
-                for idp in range(X.height):
-                    cumsum += min_distances.data.unsafe_offset(idp)[]
-                    if cumsum >= rand_prob:
-                        candidate_centroids[idc][i] = X[idp]
-                        break
+
+                # D^2 sampling. Only points with strictly positive weight are eligible, and
+                # every row i in [1, k) is guaranteed to be written (no uninitialized rows).
+                var chosen = -1
+                if total > 0.0:
+                    var rand_prob = random.random_float64() * total
+                    var cumsum = 0.0
+                    var last_positive = -1
+                    for idp in range(X.height):
+                        var w = min_distances.data.unsafe_offset(idp)[].cast[DType.float64]()
+                        if w > 0.0:
+                            last_positive = idp
+                            cumsum += w
+                            if cumsum >= rand_prob:
+                                chosen = idp
+                                break
+                    if chosen < 0:
+                        # Rounding left cumsum just below rand_prob: take the last eligible point.
+                        chosen = last_positive
+                if chosen < 0:
+                    # Every point coincides with an existing centroid (fewer than k distinct
+                    # points): a duplicate centroid is unavoidable, pick any point.
+                    chosen = Int(random.random_ui64(0, UInt64(X.height - 1)))
+                candidate_centroids[idc][i] = X[chosen]
             inertia_values.data.unsafe_offset(idc)[] = min_distances.sum()
 
     @inline(.always)
@@ -256,14 +310,25 @@ struct KMeans(Copyable):
 @inline(.always)
 def _sq_dist(X: Matrix, row: Int, C: Matrix, c_row: Int) -> Float32:
     var x_ptr = X.data.unsafe_offset(row * X.width)
-    var c_ptr = C.data.unsafe_offset(c_row * X.width)
-    var acc = 0.0
+    var c_ptr = C.data.unsafe_offset(c_row * C.width)
+    var acc = SIMD[DType.float64, Matrix.simd_width](0)
 
     def sq[simd_width: Int](col: Int) {x_ptr, c_ptr, mut acc}:
-        var d = x_ptr.unsafe_load[width=simd_width](col) - c_ptr.unsafe_load[width=simd_width](col)
-        acc += (d * d).reduce_add().cast[DType.float64]()
+        comptime if simd_width == Matrix.simd_width:
+            var d = (
+                x_ptr.unsafe_load[width=Matrix.simd_width](col).cast[DType.float64]()
+                - c_ptr.unsafe_load[width=Matrix.simd_width](col).cast[DType.float64]()
+            )
+            acc += d * d
+        else:
+            var d = (
+                x_ptr.unsafe_load[width=simd_width](col).cast[DType.float64]()
+                - c_ptr.unsafe_load[width=simd_width](col).cast[DType.float64]()
+            )
+            acc[0] += (d * d).reduce_add()
+
     vectorize[Matrix.simd_width](X.width, sq)
-    return acc.cast[DType.float32]()
+    return acc.reduce_add().cast[DType.float32]()
 
 def _sq_dists(X: Matrix, C: Matrix, c_row: Int, mut out: Matrix, out_col: Int):
     def p(row: Int) {X, C, c_row, mut out, out_col}:
