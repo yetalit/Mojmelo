@@ -1,6 +1,7 @@
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.linalg.utils import elemwise_matrix, add, _check_finite
 from mojmelo.utils.utils import euclidean_distance, MODEL_IDS
+from mojmelo.utils.algorithm import reduction
 from std import math, random
 from std.algorithm import vectorize
 from std.runtime import parallelism_level
@@ -23,7 +24,7 @@ struct KMeans(Copyable):
     Exact change in labels -> 'label'.
     """
     var tol: Float32
-    """Absolute tolerance value."""
+    """Relative tolerance: converged when change <= tol * scale."""
     var random_state: Int
     """Determines random number generation for centroid initialization."""
     var labels: List[Int]
@@ -59,7 +60,7 @@ struct KMeans(Copyable):
             raise Error("KMeans.fit: converge must be 'centroid', 'inertia' or 'label'.")
         if self.max_iters < 1:
             raise Error("KMeans.fit: max_iters must be >= 1.")
-        if self.tol < 0:
+        if not (self.tol >= 0):  # also rejects NaN
             raise Error("KMeans.fit: tol must be >= 0.")
         if X.height == 0 or X.width == 0:
             raise Error("KMeans.fit: Input matrix is empty.")
@@ -71,22 +72,34 @@ struct KMeans(Copyable):
         else:
             random.seed()
 
-        # Mean centering
+        # Mean centering. The same pass also yields each column's variance, which gives the
+        # scale for the relative tolerance in 'centroid' mode.
         self.X_mean = Matrix.zeros(1, X.width)
+        var col_var = List[Float64](length=X.width, fill=0.0)
 
-        def p(col: Int) {X, mut self}:
+        def p(col: Int) {X, mut self, mut col_var}:
             var x_ptr = X.data.unsafe_offset(col)
-            def mean[simd_width: Int](i: Int) {mut self, col, mut x_ptr, X}:
-                self.X_mean.store[1](
-                    0,
-                    col,
-                    self.X_mean.load[1](0, col) + (x_ptr.unsafe_strided_load[width=simd_width](X.width).reduce_add().cast[DType.float64]() / Float64(X.height)).cast[DType.float32]()
-                )
+            # Accumulate around a shift (the column's first value) so that E[d^2] - E[d]^2 stays
+            # accurate even when the column has a large offset.
+            var shift = x_ptr[].cast[DType.float64]()
+            var s = 0.0
+            var ss = 0.0
+            def stats[simd_width: Int](i: Int) {mut x_ptr, X, shift, mut s, mut ss}:
+                var d = x_ptr.unsafe_strided_load[width=simd_width](X.width).cast[DType.float64]() - shift
+                s += d.reduce_add()
+                ss += (d * d).reduce_add()
                 x_ptr = x_ptr.unsafe_offset(simd_width * X.width)
-            vectorize[X.simd_width](X.height, mean)
+            vectorize[X.simd_width](X.height, stats)
+            var n = Float64(X.height)
+            var mean_d = s / n
+            self.X_mean.store[1](0, col, (shift + mean_d).cast[DType.float32]())
+            col_var[col] = max(ss / n - mean_d * mean_d, 0.0)
 
         parallelize(p, X.width)
         var X_ = X - self.X_mean
+
+        # RMS distance of the samples to the data mean = sqrt(sum of the feature variances).
+        var shift_scale = math.sqrt(reduction.sum(Span(unsafe_ptr=col_var.unsafe_ptr(), length=len(col_var)))).cast[DType.float32]()
 
         self._centroids = self._initial_centroids(X_)
 
@@ -107,7 +120,7 @@ struct KMeans(Copyable):
         for _ in range(self.max_iters):
             self._centroids = self._update_centroids(part_sums, part_sizes, min_dist, X_)
             self._assign_accumulate(X_, min_dist, part_sums, part_sizes)
-            if self._is_converged(centroids_old, labels_old, inertia_old):
+            if self._is_converged(centroids_old, labels_old, inertia_old, shift_scale):
                 break
             centroids_old = self._centroids
             labels_old = self.labels.copy()
@@ -224,11 +237,11 @@ struct KMeans(Copyable):
         return centroids^
 
     @inline(.always)
-    def _is_converged(self, centroids_old: Matrix, labels_old: List[Int], inertia_old: Float32) raises -> Bool:
+    def _is_converged(self, centroids_old: Matrix, labels_old: List[Int], inertia_old: Float32, shift_scale: Float32) raises -> Bool:
         if self.converge == 'centroid':
-            return euclidean_distance(centroids_old, self._centroids) <= self.tol
+            return euclidean_distance(centroids_old, self._centroids) <= self.tol * shift_scale
         if self.converge == 'inertia':
-            return abs(inertia_old - self.inertia) <= self.tol
+            return abs(inertia_old - self.inertia) <= self.tol * inertia_old
         return labels_old == self.labels
 
     def _initial_centroids(self, X: Matrix) raises -> Matrix:
@@ -349,6 +362,7 @@ struct KMeans(Copyable):
             # `total` is the sum of min distances after all k centroids were placed.
             inertia_values.data.unsafe_offset(idc)[] = total.cast[DType.float32]()
 
+@inline(.always)
 def _update_min_dists(dists: Matrix, mut min_distances: Matrix) -> Float64:
     """min_distances = elementwise min(min_distances, dists); returns the new sum (float64)."""
     var total = 0.0
