@@ -1,4 +1,5 @@
 from mojmelo.linalg.Matrix import Matrix
+from mojmelo.linalg.utils import _check_finite
 from mojmelo.utils.utils import CV, MODEL_IDS
 from mojmelo.internal.libsvm.svm_parameter import svm_parameter
 from mojmelo.internal.libsvm.svm_problem import svm_problem
@@ -10,7 +11,7 @@ from std import random
 from std.memory import unsafe_memcpy, alloc, Layout
 from std.sys import size_of
 
-struct SVC(CV, Copyable):
+struct SVC(CV):
     """Support Vector Classification."""
     var C: Float64
     """Regularization parameter. When C != 0, C-Support Vector Classification model will be used."""
@@ -92,6 +93,8 @@ struct SVC(CV, Copyable):
 
     def fit(mut self, X: Matrix, y: Matrix) raises:
         """Fit the SVM model according to the given training data."""
+        _check_finite(X, 'SVC.fit')
+        
         self._n_features = X.width
 
         var svm_type = 5
@@ -394,7 +397,7 @@ struct SVC(CV, Copyable):
         else:
             self.nu = 0.0
         if 'kernel' in params:
-            self.kernel = params['kernel']
+            self.kernel = params['kernel'].lower()
         else:
             self.kernel = 'rbf'
         if 'degree' in params:

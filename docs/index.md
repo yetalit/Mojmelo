@@ -203,8 +203,8 @@ More examples are available in [`tests`](https://github.com/yetalit/Mojmelo/blob
 
 | Model          | Fit Time (s)    | ARI vs sklearn | ARI vs truth |
 |----------------|-----------------|----------------|--------------|
-| sklearn KMeans | 0.2764 ± 0.0010 |       -        | 0.9390       |
-| mojmelo KMeans | 0.1713 ± 0.0029 | 0.8822         | 0.9390       |
+| sklearn KMeans | 0.2820 ± 0.0016 |       -        | 0.9389       |
+| mojmelo KMeans | 0.1125 ± 0.0068 | 1.0000         | 0.9389       |
 
 [`HDBSCAN`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/hdbs_bench.mojo) (algorithm='boruvka_kdtree')
 
