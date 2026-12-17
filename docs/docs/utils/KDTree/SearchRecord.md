@@ -10,15 +10,12 @@ struct SearchRecord
 ## Fields
 
 - **qv** (`Pointer[Float32, MutUntrackedOrigin]`)
-- **dim** (`Int`)
-- **rearrange** (`Bool`)
-- **nn** (`UInt`)
+- **nn** (`Int`)
 - **ballsize** (`Float32`)
 - **centeridx** (`Int`)
 - **correltime** (`Int`)
-- **result** (`Pointer[KDTreeResultVector, MutUntrackedOrigin]`)
-- **data** (`Pointer[Matrix, MutUntrackedOrigin]`)
-- **ind** (`Pointer[List[Int], MutUntrackedOrigin]`)
+- **count_only** (`Bool`)
+- **count** (`Int`)
 
 ## Implemented traits
 
@@ -29,14 +26,12 @@ struct SearchRecord
 ### `__init__`
 
 ```mojo
-fn def __init__(out self, qv_in: Span[Float32, MutUntrackedOrigin], tree_in: KDTree, result_in: KDTreeResultVector)
+fn def __init__(out self, qv_in: Span[Float32, MutUntrackedOrigin])
 ```
 
 **Args:**
 
 - **qv_in** (`Span[Float32, MutUntrackedOrigin]`)
-- **tree_in** (`KDTree`)
-- **result_in** (`KDTreeResultVector`)
 - **self** (`Self`)
 
 **Returns:**

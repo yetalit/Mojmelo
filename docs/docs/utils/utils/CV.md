@@ -17,7 +17,7 @@ fn def __init__(out self, params: Dict[String, String])
 **Args:**
 
 - **params** (`Dict[String, String]`)
-- **self** (`_Self`)
+- **self** (`Self`)
 
 **Returns:**
 
@@ -33,7 +33,7 @@ fn def fit(mut self, X: Matrix, y: Matrix)
 
 **Args:**
 
-- **self** (`_Self`)
+- **self** (`Self`)
 - **X** (`Matrix`)
 - **y** (`Matrix`)
 
@@ -47,7 +47,7 @@ fn def predict(mut self, X: Matrix) -> Matrix
 
 **Args:**
 
-- **self** (`_Self`)
+- **self** (`Self`)
 - **X** (`Matrix`)
 
 **Returns:**

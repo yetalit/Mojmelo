@@ -20,9 +20,9 @@ K-Means clustering.
 - **n_centroid_init** (`Int`): The number of candidate centroids to be initialized.
 - **max_iters** (`Int`): Maximum number of iterations of the k-means algorithm for a single run.
 - **converge** (`String`): The converge method: Change in centroids <= tol -> 'centroid'; Change in inertia <= tol -> 'inertia'; Exact change in labels -> 'label'.
-- **tol** (`Float32`): Relative tolerance value.
+- **tol** (`Float32`): Relative tolerance: converged when change <= tol * scale.
+- **random_state** (`Int`): Determines random number generation for centroid initialization.
 - **labels** (`List[Int]`)
-- **centroids_** (`Matrix`)
 - **inertia** (`Float32`): Sum of squared distances of samples to their closest cluster center.
 - **X_mean** (`Matrix`)
 
@@ -35,7 +35,7 @@ K-Means clustering.
 ### `__init__`
 
 ```mojo
-fn def __init__(out self, k: Int = Int(5), init: String = "kmeans++", n_centroid_init: Int = Int(1), max_iters: Int = Int(100), converge: String = "centroid", tol: Float32 = 1.0E-4, random_state: Int = Int(0))
+fn def __init__(out self, k: Int = Int(5), init: String = "kmeans++", n_centroid_init: Int = Int(1), max_iters: Int = Int(100), converge: String = "centroid", tol: Float32 = 1.0E-4, random_state: Int = Int(-1))
 ```
 
 **Args:**

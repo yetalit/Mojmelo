@@ -28,7 +28,7 @@ Support Vector Classification.
 
 ## Implemented traits
 
-`AnyType`, `CV`, `Copyable`, `Deinitable`, `Movable`
+`AnyType`, `CV`, `Deinitable`, `Movable`
 
 ## Methods
 

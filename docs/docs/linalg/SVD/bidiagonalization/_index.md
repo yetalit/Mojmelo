@@ -4,7 +4,7 @@ Mojo module
 
 ## Aliases
 
-- `GEMV_ROW_CHUNK = 1024`
+- `GEMV_ROW_CHUNK = 32`
 
 ## Structs
 

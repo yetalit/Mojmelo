@@ -28,14 +28,14 @@ struct Color
 ### `__init__`
 
 ```mojo
-fn def __init__(colorname: StringSpan[ImmStaticOrigin]) -> Self
+fn def __init__(colorname: StaticString) -> Self
 ```
 
 Initialize Color from a StaticString color name.
 
 **Args:**
 
-- **colorname** (`StringSpan[ImmStaticOrigin]`): The name of the color to use.
+- **colorname** (`StaticString`): The name of the color to use.
 
 **Returns:**
 

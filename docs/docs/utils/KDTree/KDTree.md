@@ -9,7 +9,7 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
 
 ## Aliases
 
-- `bucketsize = 12`
+- `bucketsize = 64`
 
 ## Parameters
 
@@ -21,8 +21,11 @@ struct KDTree[sort_results: Bool = False, rearrange: Bool = True, EUC: Bool = Fa
 
 - **N** (`Int`)
 - **dim** (`Int`)
-- **root** (`Optional[Pointer[KDTreeNode[EUC], MutUntrackedOrigin]]`)
+- **nodes** (`List[KDTreeNode]`)
+- **lower** (`List[Float32]`)
+- **upper** (`List[Float32]`)
 - **ind** (`List[Int]`)
+- **pos** (`List[Int]`)
 - **metric** (`def(Float32) thin -> Float32`)
 
 ## Implemented traits
@@ -63,16 +66,6 @@ fn def __init__(out self, *, deinit move: Self)
 
 `Self`
 
-### `__deinit__`
-
-```mojo
-fn def __deinit__(deinit self)
-```
-
-**Args:**
-
-- **self** (`Self`)
-
 ### `build_tree`
 
 ```mojo
@@ -88,7 +81,7 @@ fn def build_tree(mut self)
 ### `build_tree_for_range`
 
 ```mojo
-fn def build_tree_for_range(mut self, l: Int, u: Int, parent: Optional[Pointer[KDTreeNode[EUC], MutUntrackedOrigin]]) -> Optional[Pointer[KDTreeNode[EUC], MutUntrackedOrigin]]
+fn def build_tree_for_range(mut self, l: Int, u: Int, parent: Int) -> Int
 ```
 
 **Args:**
@@ -96,11 +89,11 @@ fn def build_tree_for_range(mut self, l: Int, u: Int, parent: Optional[Pointer[K
 - **self** (`Self`)
 - **l** (`Int`)
 - **u** (`Int`)
-- **parent** (`Optional[Pointer[KDTreeNode[EUC], MutUntrackedOrigin]]`)
+- **parent** (`Int`)
 
 **Returns:**
 
-`Optional[Pointer[KDTreeNode[EUC], MutUntrackedOrigin]]`
+`Int`
 
 **Raises:**
 
@@ -248,16 +241,5 @@ fn def r_count_around_point(self, idxin: Int, correltime: Int, r2: Float32) -> I
 `Int`
 
 **Raises:**
-
-### `delTree`
-
-```mojo
-fn def delTree(self, node: Pointer[KDTreeNode[EUC], MutUntrackedOrigin])
-```
-
-**Args:**
-
-- **self** (`Self`)
-- **node** (`Pointer[KDTreeNode[EUC], MutUntrackedOrigin]`)
 
 

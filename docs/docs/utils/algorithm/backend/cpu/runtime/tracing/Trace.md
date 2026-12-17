@@ -75,14 +75,14 @@ Creates a Mojo trace with the given string name.
 `Self`
 
 ```mojo
-fn def __init__(out self, name: StringSpan[ImmStaticOrigin], detail: String = "", parent_id: Int = Int(0), color: Optional[Color] = None, *, task_id: OptionalReg[Int] = None)
+fn def __init__(out self, name: StaticString, detail: String = "", parent_id: Int = Int(0), color: Optional[Color] = None, *, task_id: OptionalReg[Int] = None)
 ```
 
 Creates a Mojo trace with the given static string name.
 
 **Args:**
 
-- **name** (`StringSpan[ImmStaticOrigin]`): The name that is used to identify this Mojo trace.
+- **name** (`StaticString`): The name that is used to identify this Mojo trace.
 - **detail** (`String`): Details of the trace entry.
 - **parent_id** (`Int`): Parent to associate the trace with. Trace name will be
     appended to parent name. 0 (default) indicates no parent.

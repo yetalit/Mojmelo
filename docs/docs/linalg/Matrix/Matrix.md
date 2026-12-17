@@ -773,7 +773,7 @@ fn def load[nelts: Int](self, y: Int, x: Int) -> SIMD[.float32, nelts]
 ### `store`
 
 ```mojo
-fn def store[nelts: Int](self, y: Int, x: Int, val: SIMD[.float32, nelts])
+fn def store[nelts: Int](mut self, y: Int, x: Int, val: SIMD[.float32, nelts])
 ```
 
 **Parameters:**

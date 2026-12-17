@@ -40,12 +40,12 @@ fn def __init__(out self)
 fn def fit_transform(mut self, y: PythonObject) -> Matrix
 ```
 
-Fit label encoder and return encoded labels.      Args:     y: Targets Python object.
+Fit label encoder and return encoded labels.
 
 **Args:**
 
 - **self** (`Self`)
-- **y** (`PythonObject`)
+- **y** (`PythonObject`): Targets Python object.
 
 **Returns:**
 
@@ -78,12 +78,12 @@ Return encoded labels based on fitted encoder.
 fn def inverse_transform(self, y: Matrix) -> PythonObject
 ```
 
-Transform labels back to original encoding.      Args:     y: Encoded targets.
+Transform labels back to original encoding.
 
 **Args:**
 
 - **self** (`Self`)
-- **y** (`Matrix`)
+- **y** (`Matrix`): Encoded targets.
 
 **Returns:**
 

@@ -16,7 +16,7 @@ fn def get_Q(mut self, column: Int, _len: Int) -> Pointer[Float32, MutUntrackedO
 
 **Args:**
 
-- **self** (`_Self`)
+- **self** (`Self`)
 - **column** (`Int`)
 - **_len** (`Int`)
 
@@ -32,7 +32,7 @@ fn def get_QD(self) -> Pointer[Float64, MutUntrackedOrigin]
 
 **Args:**
 
-- **self** (`_Self`)
+- **self** (`Self`)
 
 **Returns:**
 
@@ -46,7 +46,7 @@ fn def swap_index(mut self, i: Int, j: Int)
 
 **Args:**
 
-- **self** (`_Self`)
+- **self** (`Self`)
 - **i** (`Int`)
 - **j** (`Int`)
 
