@@ -1,8 +1,8 @@
 from std.sys import CompilationTarget, argv
 from std.ffi import *
-import std.os as os
+from std import os
 from mojmelo.linalg.Matrix import Matrix
-import std.time as time
+from std import time
 from std.benchmark import keep
 from std.collections import Counter
 
