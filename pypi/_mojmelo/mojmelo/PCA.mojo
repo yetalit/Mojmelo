@@ -35,39 +35,49 @@ struct PCA(Copyable):
 
     def fit(mut self, X: Matrix) raises:
         """Fit the model."""
-        var X_F = X.asorder('f')
+        if X.height < 2:
+            raise Error("PCA.fit: need at least 2 samples!")
+        var k = min(X.height, X.width)
+        if self.n_components < 1 or self.n_components > k:
+            raise Error("PCA.fit: n_components must be between 1 and ", k)
+
+        var X_F = X.asorder('f').cast_ptr[DType.float64]()
         # Mean centering
         self.mean = Matrix.zeros(1, X.width)
         var n_rows, n_cols = X.height, X.width
 
-        @__parameter
-        def p(col: Int):
+        def p(col: Int) {imm}:
             var offset = col * n_rows
+            var acc = SIMD[DType.float64, X.simd_width](0)
 
-            def mean[simd_width: Int](row: Int) {self, col, X_F, offset, n_rows}:
-                self.mean.data[unsafe_offset=col] += (X_F.data.unsafe_load[simd_width](offset + row) / Float32(n_rows)).reduce_add() 
+            def mean[simd_width: Int](row: Int) {mut acc, X_F, offset, n_rows}:
+                comptime if simd_width == X.simd_width:
+                    acc += X_F.unsafe_load[X.simd_width](offset + row) / Float64(n_rows)
+                else:
+                    acc[0] += (X_F.unsafe_load[simd_width](offset + row) / Float64(n_rows)).reduce_add()
             vectorize[X.simd_width](n_rows, mean)
 
-            def center[simd_width: Int](row: Int) {offset, X_F, self, col}:
+            var m = acc.reduce_add()
+
+            def center[simd_width: Int](row: Int) {imm}:
                 var idx = offset + row
-                X_F.data.unsafe_store[simd_width](
+                X_F.unsafe_store[simd_width](
                     idx,
-                    X_F.data.unsafe_load[simd_width](idx) - self.mean.data[unsafe_offset=col]
+                    X_F.unsafe_load[simd_width](idx) - m
                 )
             vectorize[X.simd_width](n_rows, center)
 
-        parallelize[p](n_cols)
+            self.mean.data.unsafe_offset(col)[] = m.cast[DType.float32]()
 
-        var X_f64 = Mat(X_F.cast_ptr[DType.float64](), n_rows, n_cols, 1, n_rows)
+        parallelize(p, n_cols)
+
+        var X_f64 = Mat(X_F, n_rows, n_cols, 1, n_rows)
         X_f64.owns = True
         var svd = BDCSVD()
         var svd_info = svd.compute(X_f64, computeU=False, computeV=True, thinV=True)
         if svd_info != INFO_SUCCESS:
-            if svd_info == INFO_NO_CONVERGENCE:
-                print("\nWARNING: SVD didn't converged!")
-            else:
-                raise Error("PCA.fit: SVD failed!")
-        var S = Matrix.__init__[consume=False](svd.singularValues().data, 1, n_cols)
+            raise Error("PCA.fit: SVD failed or did not converge!")
+        var S = Matrix.__init__[consume=False](svd.singularValues().data, 1, k)
         self.components = Matrix.__init__[consume=False](svd.matrixV().data, self.n_components, n_cols)
         _ = svd
 
@@ -121,9 +131,9 @@ struct PCA(Copyable):
         with open(_path, "r") as f:
             var id = f.read_bytes(1)[0]
             if id < 1 or id > UInt8(MODEL_IDS.length-1):
-                raise Error('Input file with invalid metadata!')
+                raise Error('PCA.load: Input file with invalid metadata!')
             elif id != Self.MODEL_ID:
-                raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
+                raise Error('PCA.load: Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             var n_components = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             var components_width = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             var components = f.read_bytes(4*n_components*components_width)

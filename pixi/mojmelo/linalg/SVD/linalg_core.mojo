@@ -1,4 +1,4 @@
-from std.memory import Layout, unsafe_memcpy, unsafe_memset_zero
+from std.memory import alloc, Layout, unsafe_memcpy, unsafe_memset_zero
 from std.math import sqrt
 from std.sys import CompilationTarget, simd_width_of
 from std.algorithm import vectorize
@@ -29,7 +29,7 @@ struct Vec(Sized):
 
     @inline(.always)
     def __init__(out self, n: Int):
-        self.data = alloc(Layout[RealScalar](count=max(n, 1))).unsafe_leak()
+        self.data = alloc(Layout[RealScalar](length=max(n, 1))).unsafe_leak()
         self.n = n
         self.stride = 1
         self.owns = True
@@ -53,11 +53,11 @@ struct Vec(Sized):
 
     @inline(.always)
     def __getitem__(self, i: Int) -> RealScalar:
-        return self.data[unsafe_offset=i * self.stride]
+        return self.data.unsafe_offset(i * self.stride)[]
 
     @inline(.always)
     def __setitem__(mut self, i: Int, v: RealScalar):
-        self.data[unsafe_offset=i * self.stride] = v
+        self.data.unsafe_offset(i * self.stride)[] = v
 
     @inline(.always)
     def segment(self, start: Int, length: Int) -> Vec:
@@ -77,14 +77,14 @@ struct Vec(Sized):
             unsafe_memcpy(dest=self.data, src=other.data, count=self.n)
         else:
             for i in range(self.n):
-                self.data[unsafe_offset=i * self.stride] = other.data[unsafe_offset=i * other.stride]
+                self.data.unsafe_offset(i * self.stride)[] = other.data.unsafe_offset(i * other.stride)[]
 
     def setZero(self):
         if self.stride == 1:
             unsafe_memset_zero(self.data, self.n)
         else:
             for i in range(self.n):
-                self.data[unsafe_offset=i * self.stride] = RealScalar(0)
+                self.data.unsafe_offset(i * self.stride)[] = RealScalar(0)
 
     @inline(.always)
     def cwiseAbsMax(self) -> RealScalar:
@@ -155,7 +155,7 @@ struct IVec(Sized):
 
     @inline(.always)
     def __init__(out self, n: Int):
-        self.data = alloc(Layout[Int](count=max(n, 1))).unsafe_leak()
+        self.data = alloc(Layout[Int](length=max(n, 1))).unsafe_leak()
         self.n = n
         self.owns = True
         unsafe_memset_zero(self.data, self.n)
@@ -177,11 +177,11 @@ struct IVec(Sized):
 
     @inline(.always)
     def __getitem__(self, i: Int) -> Int:
-        return self.data[unsafe_offset=i]
+        return self.data.unsafe_offset(i)[]
 
     @inline(.always)
     def __setitem__(mut self, i: Int, v: Int):
-        self.data[unsafe_offset=i] = v
+        self.data.unsafe_offset(i)[] = v
 
     @inline(.always)
     def segment(self, start: Int, length: Int) -> IVec:
@@ -204,7 +204,7 @@ struct Mat(Copyable):
     @inline(.always)
     def __init__(out self, rows: Int, cols: Int):
         self.size = max(rows * cols, 1)
-        self.data = alloc(Layout[RealScalar](count=self.size)).unsafe_leak()
+        self.data = alloc(Layout[RealScalar](length=self.size)).unsafe_leak()
         self.nrows = rows
         self.ncols = cols
         self.row_stride = 1
@@ -237,7 +237,7 @@ struct Mat(Copyable):
         self.row_stride = 1
         self.col_stride = copy.nrows
         self.owns = True
-        self.data = alloc(Layout[RealScalar](count=self.size)).unsafe_leak()
+        self.data = alloc(Layout[RealScalar](length=self.size)).unsafe_leak()
         for j in range(self.ncols):
             unsafe_memcpy(
                 dest=self.data.unsafe_offset(j * self.col_stride),
@@ -260,11 +260,11 @@ struct Mat(Copyable):
 
     @inline(.always)
     def __getitem__(self, i: Int, j: Int) -> RealScalar:
-        return self.data[unsafe_offset=i * self.row_stride + j * self.col_stride]
+        return self.data.unsafe_offset(i * self.row_stride + j * self.col_stride)[]
 
     @inline(.always)
     def __setitem__(mut self, i: Int, j: Int, v: RealScalar):
-        self.data[unsafe_offset=i * self.row_stride + j * self.col_stride] = v
+        self.data.unsafe_offset(i * self.row_stride + j * self.col_stride)[] = v
 
     @inline(.always)
     def block(self, i: Int, j: Int, rows: Int, cols: Int) -> Mat:
@@ -357,8 +357,7 @@ def vec_dot(a: Vec, b: Vec) -> RealScalar:
 @inline(.always)
 def sub_inplace(dst: Mat, src: Mat):
     """Dst -= Src for same-shape column-major views (row_stride == 1)."""
-    @__parameter
-    def one_col(j: Int):
+    def one_col(j: Int) {imm}:
         var d = dst.data.unsafe_offset(j * dst.col_stride)
         var s = src.data.unsafe_offset(j * src.col_stride)
         def f[w: Int](idx: Int) {imm}:
@@ -369,7 +368,7 @@ def sub_inplace(dst: Mat, src: Mat):
         for j in range(dst.cols()):
             one_col(j)
     else:
-        parallelize[one_col](dst.cols())
+        parallelize(one_col, dst.cols())
 
 @inline(.always)
 def reverse_cols(mut m: Mat, count: Int):
@@ -393,15 +392,14 @@ def mat_transpose(a: Mat) -> Mat:
                 tmpPtr = tmpPtr.unsafe_offset(simd_width * col_stride)
             vectorize[SIMD_WIDTH](a.cols(), convert)
     else:
-        @__parameter
-        def p(i: Int):
+        def p(i: Int) {imm}:
             var tmpPtr = a.data.unsafe_offset(i * a.row_stride)
     
             def pconvert[simd_width: Int](idx: Int) {mat, i, col_stride, mut tmpPtr}:
                 mat.data.unsafe_store[simd_width](idx + i * mat.rows(), tmpPtr.unsafe_strided_load[width=simd_width](col_stride))
                 tmpPtr = tmpPtr.unsafe_offset(simd_width * col_stride)
             vectorize[SIMD_WIDTH](a.cols(), pconvert)
-        parallelize[p](a.rows())
+        parallelize(p, a.rows())
     return mat^
 
 @inline(.always)

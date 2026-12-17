@@ -1,4 +1,4 @@
-from std.memory import unsafe_memcpy, Layout
+from std.memory import unsafe_memcpy, alloc, Layout
 from std import math
 from mojmelo.linalg.Matrix import Matrix
 from std.python import Python, PythonObject
@@ -77,22 +77,21 @@ def sign(z: Matrix) -> Matrix:
     var mat = Matrix(z.height, z.width, order= z.order)
     if mat.size < 147456:
         for i in range(mat.size):
-            if z.data[unsafe_offset=i] > 0.0:
-                mat.data[unsafe_offset=i] = 1.0
-            elif z.data[unsafe_offset=i] < 0.0:
-                mat.data[unsafe_offset=i] = -1.0
+            if z.data.unsafe_offset(i)[] > 0.0:
+                mat.data.unsafe_offset(i)[] = 1.0
+            elif z.data.unsafe_offset(i)[] < 0.0:
+                mat.data.unsafe_offset(i)[] = -1.0
             else:
-                mat.data[unsafe_offset=i] = 0.0
+                mat.data.unsafe_offset(i)[] = 0.0
     else:
-        @__parameter
-        def p(i: Int):
-            if z.data[unsafe_offset=i] > 0.0:
-                mat.data[unsafe_offset=i] = 1.0
-            elif z.data[unsafe_offset=i] < 0.0:
-                mat.data[unsafe_offset=i] = -1.0
+        def p(i: Int) {imm}:
+            if z.data.unsafe_offset(i)[] > 0.0:
+                mat.data.unsafe_offset(i)[] = 1.0
+            elif z.data.unsafe_offset(i)[] < 0.0:
+                mat.data.unsafe_offset(i)[] = -1.0
             else:
-                mat.data[unsafe_offset=i] = 0.0
-        parallelize[p](mat.size)
+                mat.data.unsafe_offset(i)[] = 0.0
+        parallelize(p, mat.size)
     return mat^
 
 @inline(.always)
@@ -207,13 +206,13 @@ def softmax_h(score: Matrix) raises -> Matrix:
 
 
 @inline(.always)
-def fill_indices(N: Int, ptr: OptionalPointer[Int, MutUntrackedOrigin] = None) raises -> Pointer[Int, MutUntrackedOrigin]:
+def fill_indices(N: Int, ptr: Optional[Pointer[Int, MutUntrackedOrigin]] = None) raises -> Pointer[Int, MutUntrackedOrigin]:
     """Generates indices from 0 to N.
 
     Returns:
         The pointer to indices.
     """
-    var indices = ptr.value() if ptr else alloc(Layout[Int](count=N)).unsafe_leak()
+    var indices = ptr.value() if ptr else alloc(Layout[Int](length=N)).unsafe_leak()
 
     def fill_indices_iota[width: Int](idx: Int) {imm}:
         indices.unsafe_store(idx, math.iota[DType.int, width](idx))
@@ -228,8 +227,7 @@ def fill_indices_list(N: Int) raises -> List[Int]:
     Returns:
         The list of indices.
     """
-    var list = List[Int](capacity=N)
-    list.resize(N, 0)
+    var list = List[Int](length=N, fill=0)
     _ = fill_indices(N, Pointer[Int, MutUntrackedOrigin](unsafe_from_address=Int(list.unsafe_ptr())))
     return list^
 

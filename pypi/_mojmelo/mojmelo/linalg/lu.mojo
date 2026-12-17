@@ -15,9 +15,9 @@ def _eps[dtype: DType]() -> Float64:
 def _pivot_row[dtype: DType](a: Pointer[Scalar[dtype], MutUntrackedOrigin], n: Int, k: Int) -> Int:
     """Row index in k..n-1 with the largest |A[i, k]| (strided, scalar)."""
     var best_row = k
-    var best = abs(a[unsafe_offset=k * n + k])
+    var best = abs(a.unsafe_offset(k * n + k)[])
     for i in range(k + 1, n):
-        var v = abs(a[unsafe_offset=i * n + k])
+        var v = abs(a.unsafe_offset(i * n + k)[])
         if v > best:
             best = v
             best_row = i
@@ -50,7 +50,7 @@ def _eliminate[
 
     for k in range(n):
         var pr = _pivot_row[dtype](a, n, k)
-        var pv = abs(a[unsafe_offset=pr * n + k])
+        var pv = abs(a.unsafe_offset(pr * n + k)[])
         # `not (pv > tol)` also catches NaN.
         if not (pv > tol):
             raise Error("lu_solve: matrix is singular to working precision")
@@ -64,12 +64,12 @@ def _eliminate[
                 x.unsafe_offset(k * nrhs), x.unsafe_offset(pr * nrhs), nrhs
             )
 
-        var inv = Scalar[dtype](1) / a[unsafe_offset=k * n + k]
+        var inv = Scalar[dtype](1) / a.unsafe_offset(k * n + k)[]
         var width = n - k - 1
         var ak = a.unsafe_offset(k * n + k + 1)
         var xk = x.unsafe_offset(k * nrhs)
         for i in range(k + 1, n):
-            var l = a[unsafe_offset=i * n + k] * inv
+            var l = a.unsafe_offset(i * n + k)[] * inv
             _axpy[dtype, W](a.unsafe_offset(i * n + k + 1), ak, width, l)
             _axpy[dtype, W](x.unsafe_offset(i * nrhs), xk, nrhs, l)
 
@@ -86,19 +86,17 @@ def _back_substitute[
             var s = dot_unrolled[dtype, W](
                 a.unsafe_offset(i * n + i + 1), x.unsafe_offset(i + 1), n - i - 1
             )
-            x[unsafe_offset=i] = (x[unsafe_offset=i] - s) / a[
-                unsafe_offset=i * n + i
-            ]
+            x.unsafe_offset(i)[] = (x.unsafe_offset(i)[] - s) / a.unsafe_offset(i * n + i)[]
     else:
         for ii in range(n):
             var i = n - 1 - ii
             var xi = x.unsafe_offset(i * nrhs)
             for j in range(i + 1, n):
                 _axpy[dtype, W](
-                    xi, x.unsafe_offset(j * nrhs), nrhs, a[unsafe_offset=i * n + j]
+                    xi, x.unsafe_offset(j * nrhs), nrhs, a.unsafe_offset(i * n + j)[]
                 )
             elemwise_scalar[dtype, W, mul](
-                xi, xi, nrhs, Scalar[dtype](1) / a[unsafe_offset=i * n + i]
+                xi, xi, nrhs, Scalar[dtype](1) / a.unsafe_offset(i * n + i)[]
             )
 
 # ----------------------------------------------------------------------

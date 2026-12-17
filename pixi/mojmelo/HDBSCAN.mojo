@@ -1,5 +1,7 @@
 from mojmelo.linalg.Matrix import Matrix
+from mojmelo.linalg.utils import _check_finite
 from std import math
+from std.utils.numerics import isfinite
 from mojmelo.internal.hdbscan.KDTreeBoruvka import KDTreeBoruvka
 from mojmelo.internal.hdbscan.hdbscan_boruvka import HDBSCANBoruvka
 from mojmelo.internal.hdbscan.hdbscan_linkage import label
@@ -92,6 +94,22 @@ struct HDBSCAN:
             raise Error('HDBSCAN.fit: min_cluster_size cannot be smaller than 2!')
         if self.cluster_selection_method != 'eom' and self.cluster_selection_method != 'leaf':
             raise Error('HDBSCAN.fit: Invalid cluster_selection_method value!')
+        if not isfinite(self.alpha) or self.alpha <= 0:
+            raise Error('HDBSCAN.fit: alpha must be a finite number greater than 0!')
+        # written as `not (x >= 0)` so that NaN is rejected too
+        if not (self.cluster_selection_epsilon >= 0):
+            raise Error('HDBSCAN.fit: cluster_selection_epsilon cannot be negative or NaN!')
+        if not (self.cluster_selection_epsilon_max >= 0):
+            raise Error('HDBSCAN.fit: cluster_selection_epsilon_max cannot be negative or NaN!')
+        if not (self.cluster_selection_persistence >= 0):
+            raise Error('HDBSCAN.fit: cluster_selection_persistence cannot be negative or NaN!')
+        if self.max_cluster_size < 0:
+            raise Error('HDBSCAN.fit: max_cluster_size cannot be negative!')
+        if X.width < 1:
+            raise Error('HDBSCAN.fit: X must have at least one column!')
+        if X.height <= self.min_samples:
+            raise Error('HDBSCAN.fit: X must have more than min_samples rows!')
+        _check_finite(X, 'HDBSCAN.fit')
 
         var tree = KDTreeBoruvka(X, min_samples=self.min_samples, leaf_size=max(32, 2 * self.min_samples))
         var boruvka_alg = HDBSCANBoruvka(Pointer[KDTreeBoruvka, MutUntrackedOrigin](unsafe_from_address=Int(Pointer(to=tree))), min_samples=self.min_samples, alpha=self.alpha)

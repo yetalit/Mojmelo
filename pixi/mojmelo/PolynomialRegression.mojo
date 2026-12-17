@@ -37,7 +37,7 @@ struct PolyRegression(CV, Copyable):
         self.tol = tol
         self.batch_size = batch_size
         self.random_state = random_state
-        if self.random_state != -1:
+        if self.random_state >= 0:
             random.seed(self.random_state)
         self.weights = Matrix(0, 0)
         self.bias = 0.0
@@ -191,9 +191,9 @@ struct PolyRegression(CV, Copyable):
         with open(_path, "r") as f:
             var id = f.read_bytes(1)[0]
             if id < 1 or id > UInt8(MODEL_IDS.length-1):
-                raise Error('Input file with invalid metadata!')
+                raise Error('PolyRegression.load: Input file with invalid metadata!')
             elif id != Self.MODEL_ID:
-                raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
+                raise Error('PolyRegression.load: Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             var w_height = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
             if w_height <= 0:
                 raise Error('PolyRegression.load: corrupted model file (invalid feature count)!')
@@ -241,7 +241,7 @@ struct PolyRegression(CV, Copyable):
             self.random_state = atol(String(params['random_state']))
         else:
             self.random_state = -1
-        if self.random_state != -1:
+        if self.random_state >= 0:
             random.seed(self.random_state)
         self.weights = Matrix(0, 0)
         self.bias = 0.0

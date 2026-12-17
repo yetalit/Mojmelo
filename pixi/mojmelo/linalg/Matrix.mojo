@@ -1,6 +1,6 @@
 from mojmelo_matmul import matmul
 from std.sys import simd_width_of, CompilationTarget
-from std.memory import unsafe_memcpy, unsafe_memcmp, unsafe_memset_zero, Layout
+from std.memory import unsafe_memcpy, unsafe_memcmp, unsafe_memset_zero, alloc, Layout
 from std.algorithm import vectorize
 from mojmelo.utils.algorithm import parallelize, reduction
 from std import math, random
@@ -42,11 +42,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
 
     # initialize by copying from Pointer
     @inline(.always)
-    def __init__(out self, height: Int, width: Int, data: OptionalPointer[Float32, MutUntrackedOrigin] = None, order: String = 'c'):
+    def __init__(out self, height: Int, width: Int, data: Optional[Pointer[Float32, MutUntrackedOrigin]] = None, order: String = 'c'):
         self.height = height
         self.width = width
         self.size = height * width
-        self.data = alloc(Layout[Float32](count=self.size)).unsafe_leak()
+        self.data = alloc(Layout[Float32](length=self.size)).unsafe_leak()
         self.order = order.lower()
         if data:
             unsafe_memcpy(dest=self.data, src=data.value(), count=self.size)
@@ -56,7 +56,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         self.height = len(def_input)
         self.width = len(def_input[0]) if self.height > 0 else 0
         self.size = self.height * self.width
-        self.data = alloc(Layout[Float32](count=self.size)).unsafe_leak()
+        self.data = alloc(Layout[Float32](length=self.size)).unsafe_leak()
         self.order = 'c'
         if self.size > 0:
             for row_i in range(len(def_input)):
@@ -66,7 +66,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         self.height = copy.height
         self.width = copy.width
         self.size = copy.size
-        self.data = alloc(Layout[Float32](count=self.size)).unsafe_leak()
+        self.data = alloc(Layout[Float32](length=self.size)).unsafe_leak()
         self.order = copy.order
         unsafe_memcpy(dest=self.data, src=copy.data, count=self.size)
 
@@ -90,7 +90,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         return self.data.unsafe_load[width=nelts](loc)
 
     @inline(.always)
-    def store[nelts: Int](self, y: Int, x: Int, val: SIMD[DType.float32, nelts]):
+    def store[nelts: Int](mut self, y: Int, x: Int, val: SIMD[DType.float32, nelts]):
         var loc: Int
         if self.order == 'c':
             loc = (y * self.width) + x
@@ -109,7 +109,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             loc = (column * self.height) + row
         if loc > self.size - 1 or loc < 0:
             raise Error("Location is out of range!")
-        return self.data[unsafe_offset=loc]
+        return self.data.unsafe_offset(loc)[]
 
     # access a row
     @inline(.always)
@@ -178,16 +178,15 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __getitem__(self, rows: Matrix) raises -> Matrix:
         var mat = Matrix(rows.size, self.width, order= self.order)
         if rows.size > 96:
-            @__parameter
-            def p(i: Int):
+            def p(i: Int) {mut mat, self, rows}:
                 try:
-                    mat[i] = self[Int(rows.data[unsafe_offset=i])]
+                    mat[i] = self[Int(rows.data.unsafe_offset(i)[])]
                 except e:
                     print('Error:', e)
-            parallelize[p](rows.size)
+            parallelize(p, rows.size)
         else:
             for i in range(rows.size):
-                mat[i] = self[Int(rows.data[unsafe_offset=i])]
+                mat[i] = self[Int(rows.data.unsafe_offset(i)[])]
         return mat^
 
     # access given columns (by their indices)
@@ -195,16 +194,15 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __getitem__(self, row: String, columns: Matrix) raises -> Matrix:
         var mat = Matrix(self.height, columns.size, order= self.order)
         if columns.size > 96 or (self.order == 'c' and self.height * columns.size > 24576):
-            @__parameter
-            def p(i: Int):
+            def p(i: Int) {mut mat, row, self, columns}:
                 try:
-                    mat[row, i] = self[row, Int(columns.data[unsafe_offset=i])]
+                    mat[row, i] = self[row, Int(columns.data.unsafe_offset(i)[])]
                 except e:
                     print('Error:', e)
-            parallelize[p](columns.size)
+            parallelize(p, columns.size)
         else:
             for i in range(columns.size):
-                mat[row, i] = self[row, Int(columns.data[unsafe_offset=i])]
+                mat[row, i] = self[row, Int(columns.data.unsafe_offset(i)[])]
         return mat^
 
     # access given rows (by their indices)
@@ -212,13 +210,12 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __getitem__(self, rows: List[Int]) raises -> Matrix:
         var mat = Matrix(len(rows), self.width, order= self.order)
         if len(rows) > 96:
-            @__parameter
-            def p(i: Int):
+            def p(i: Int) {mut mat, self, rows}:
                 try:
                     mat[i] = self[rows[i]]
                 except e:
                     print('Error:', e)
-            parallelize[p](len(rows))
+            parallelize(p, len(rows))
         else:
             for i in range(mat.height):
                 mat[i] = self[rows[i]]
@@ -229,13 +226,12 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __getitem__(self, row: String, columns: List[Int]) raises -> Matrix:
         var mat = Matrix(self.height, len(columns), order= self.order)
         if len(columns) > 96 or (self.order == 'c' and self.height * len(columns) > 24576):
-            @__parameter
-            def p(i: Int):
+            def p(i: Int) {mut mat, row, self, columns}:
                 try:
                     mat[row, i] = self[row, columns[i]]
                 except e:
                     print('Error:', e)
-            parallelize[p](len(columns))
+            parallelize(p, len(columns))
         else:
             for i in range(mat.width):
                 mat[row, i] = self[row, columns[i]]
@@ -251,7 +247,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             loc = (column * self.height) + row
         if loc > self.size - 1:
             raise Error("Location is out of range!")
-        self.data[unsafe_offset=loc] = val
+        self.data.unsafe_offset(loc)[] = val
 
     # replace the given row
     @inline(.always)
@@ -317,10 +313,9 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         if self.order == 'f' or self.height == 1:
             unsafe_memcpy(dest=mat.data, src=self.data, count=mat.size)
         else:
-            @__parameter
-            def p(i: Int):
+            def p(i: Int) {imm}:
                 unsafe_memcpy(dest=mat.data.unsafe_offset(i * _range), src=self.data.unsafe_offset(i * self.width), count=_range)
-            parallelize[p](self.height)
+            parallelize(p, self.height)
         return mat^
 
     @inline(.always)
@@ -331,10 +326,9 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         if self.order == 'c' or self.width == 1:
             unsafe_memcpy(dest=mat.data, src=self.data, count=mat.size)
         else:
-            @__parameter
-            def p(i: Int):
+            def p(i: Int) {imm}:
                 unsafe_memcpy(dest=mat.data.unsafe_offset(i * _range), src=self.data.unsafe_offset(i * self.height), count=_range)
-            parallelize[p](self.width)
+            parallelize(p, self.width)
         return mat^
 
     # access given columns per row
@@ -342,26 +336,24 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def get_per_row(self, columns: Matrix) raises -> Matrix:
         var mat = Matrix(self.height, 1, order= self.order)
         if self.height > 550000:
-            @__parameter
-            def p(i: Int):
-                mat.data[unsafe_offset=i] = self.load[1](i, Int(columns.data[unsafe_offset=i]))
-            parallelize[p](self.height)
+            def p(i: Int) {imm}:
+                mat.data.unsafe_offset(i)[] = self.load[1](i, Int(columns.data.unsafe_offset(i)[]))
+            parallelize(p, self.height)
         else:
             for i in range(self.height):
-                mat.data[unsafe_offset=i] = self[i, Int(columns.data[unsafe_offset=i])]
+                mat.data.unsafe_offset(i)[] = self[i, Int(columns.data.unsafe_offset(i)[])]
         return mat^
 
     # replace given columns per row
     @inline(.always)
     def set_per_row(mut self, columns: Matrix, rhs: Matrix) raises:
         if self.height > 550000:
-            @__parameter
-            def p(i: Int):
-                self.store[1](i, Int(columns.data[unsafe_offset=i]), rhs.data[unsafe_offset=i])
-            parallelize[p](self.height)
+            def p(i: Int) {mut self, columns, rhs}:
+                self.store[1](i, Int(columns.data.unsafe_offset(i)[]), rhs.data.unsafe_offset(i)[])
+            parallelize(p, self.height)
         else:
             for i in range(self.height):
-                self[i, Int(columns.data[unsafe_offset=i])] = rhs.data[unsafe_offset=i]
+                self[i, Int(columns.data.unsafe_offset(i)[])] = rhs.data.unsafe_offset(i)[]
 
     @inline(.always)
     def __deinit__(deinit self):
@@ -431,21 +423,21 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __add__(self, rhs: Self) raises -> Self:
         if self.height == 1:
             if rhs.height == 1 and rhs.width == 1:
-                return self + rhs.data[unsafe_offset=0]
+                return self + rhs.data.unsafe_offset(0)[]
             if self.width == 1:
-                return self.data[unsafe_offset=0] + rhs
+                return self.data.unsafe_offset(0)[] + rhs
             if self.width == rhs.width:
                 return self._broadcast_row(rhs.height, self.width, rhs.order)._elemwise_matrix[add](rhs)
             raise Error("Cannot add matrices with different shapes!")
         if self.width == 1:
             if rhs.height == 1 and rhs.width == 1:
-                return self + rhs.data[unsafe_offset=0]
+                return self + rhs.data.unsafe_offset(0)[]
             if self.height == rhs.height:
                 return self._broadcast_column(self.height, rhs.width, rhs.order)._elemwise_matrix[add](rhs)
             raise Error("Cannot add matrices with different shapes!")
         if rhs.height == 1:
             if rhs.width == 1:
-                return self + rhs.data[unsafe_offset=0]
+                return self + rhs.data.unsafe_offset(0)[]
             elif rhs.width == self.width:
                 return self._elemwise_matrix[add](rhs._broadcast_row(self.height, self.width, self.order))
             raise Error("Cannot add matrices with different shapes!")
@@ -479,21 +471,21 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __sub__(self, rhs: Self) raises -> Self:
         if self.height == 1:
             if rhs.height == 1 and rhs.width == 1:
-                return self - rhs.data[unsafe_offset=0]
+                return self - rhs.data.unsafe_offset(0)[]
             if self.width == 1:
-                return self.data[unsafe_offset=0] - rhs
+                return self.data.unsafe_offset(0)[] - rhs
             if self.width == rhs.width:
                 return self._broadcast_row(rhs.height, self.width, rhs.order)._elemwise_matrix[sub](rhs)
             raise Error("Cannot subtract matrices with different shapes!")
         if self.width == 1:
             if rhs.height == 1 and rhs.width == 1:
-                return self - rhs.data[unsafe_offset=0]
+                return self - rhs.data.unsafe_offset(0)[]
             if self.height == rhs.height:
                 return self._broadcast_column(self.height, rhs.width, rhs.order)._elemwise_matrix[sub](rhs)
             raise Error("Cannot subtract matrices with different shapes!")
         if rhs.height == 1:
             if rhs.width == 1:
-                return self - rhs.data[unsafe_offset=0]
+                return self - rhs.data.unsafe_offset(0)[]
             elif rhs.width == self.width:
                 return self._elemwise_matrix[sub](rhs._broadcast_row(self.height, self.width, self.order))
             raise Error("Cannot subtract matrices with different shapes!")
@@ -527,21 +519,21 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def __truediv__(self, rhs: Self) raises -> Self:
         if self.height == 1:
             if rhs.height == 1 and rhs.width == 1:
-                return self / rhs.data[unsafe_offset=0]
+                return self / rhs.data.unsafe_offset(0)[]
             if self.width == 1:
-                return self.data[unsafe_offset=0] / rhs
+                return self.data.unsafe_offset(0)[] / rhs
             if self.width == rhs.width:
                 return self._broadcast_row(rhs.height, self.width, rhs.order)._elemwise_matrix[div](rhs)
             raise Error("Cannot divide matrices with different shapes!")
         if self.width == 1:
             if rhs.height == 1 and rhs.width == 1:
-                return self / rhs.data[unsafe_offset=0]
+                return self / rhs.data.unsafe_offset(0)[]
             if self.height == rhs.height:
                 return self._broadcast_column(self.height, rhs.width, rhs.order)._elemwise_matrix[div](rhs)
             raise Error("Cannot divide matrices with different shapes!")
         if rhs.height == 1:
             if rhs.width == 1:
-                return self / rhs.data[unsafe_offset=0]
+                return self / rhs.data.unsafe_offset(0)[]
             elif rhs.width == self.width:
                 return self._elemwise_matrix[div](rhs._broadcast_row(self.height, self.width, self.order))
             raise Error("Cannot divide matrices with different shapes!")
@@ -579,7 +571,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         if self.height == 1 and rhs.width == 1:
             # Dot product
             var mat = Self(1, 1)
-            mat.data[unsafe_offset=0] = self._elemwise_matrix[mul](rhs).sum()
+            mat.data.unsafe_offset(0)[] = self._elemwise_matrix[mul](rhs).sum()
             return mat^
         
         if self.height * self.width * rhs.width <= 8192:
@@ -589,11 +581,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
                 var k = i % self.width
                 var out_row = Int(i / self.width) * mat.width
                 var rhs_row = k * rhs.width
-                var a = self.data[unsafe_offset=i]
+                var a = self.data.unsafe_offset(i)[]
 
                 for j in range(rhs.width):
-                    mat.data[unsafe_offset=out_row + j] += (
-                        a * rhs.data[unsafe_offset=rhs_row + j]
+                    mat.data.unsafe_offset(out_row + j)[] += (
+                        a * rhs.data.unsafe_offset(rhs_row + j)[]
                     )
             return mat^
         var A = matmul.Matrix[DType.float32](self.data, (self.height, self.width))
@@ -634,11 +626,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             vectorize[self.simd_width](self.size, math_vectorize)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def math_vectorize_parallelize(i: Int):
+
+            def math_vectorize_parallelize(i: Int) {imm}:
                 var idx = i * self.simd_width
                 mat.data.unsafe_store(idx, pow(self.data.unsafe_load[width=self.simd_width](idx), p))
-            parallelize[math_vectorize_parallelize](n_vects)
+            parallelize(math_vectorize_parallelize, n_vects)
         return mat^
 
     @inline(.always)
@@ -650,21 +642,21 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         # element-wise multiplication
         if self.height == 1:
             if rhs.height == 1 and rhs.width == 1:
-                return self * rhs.data[unsafe_offset=0]
+                return self * rhs.data.unsafe_offset(0)[]
             if self.width == 1:
-                return self.data[unsafe_offset=0] * rhs
+                return self.data.unsafe_offset(0)[] * rhs
             if self.width == rhs.width:
                 return self._broadcast_row(rhs.height, self.width, rhs.order)._elemwise_matrix[mul](rhs)
             raise Error("Cannot element-wise multiply matrices with different shapes!")
         if self.width == 1:
             if rhs.height == 1 and rhs.width == 1:
-                return self * rhs.data[unsafe_offset=0]
+                return self * rhs.data.unsafe_offset(0)[]
             if self.height == rhs.height:
                 return self._broadcast_column(self.height, rhs.width, rhs.order)._elemwise_matrix[mul](rhs)
             raise Error("Cannot element-wise multiply matrices with different shapes!")
         if rhs.height == 1:
             if rhs.width == 1:
-                return self * rhs.data[unsafe_offset=0]
+                return self * rhs.data.unsafe_offset(0)[]
             elif rhs.width == self.width:
                 return self._elemwise_matrix[mul](rhs._broadcast_row(self.height, self.width, self.order))
             raise Error("Cannot element-wise multiply matrices with different shapes!")
@@ -687,11 +679,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             vectorize[self.simd_width](self.size, convert)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def vectorize_parallelize(i: Int):
+
+            def vectorize_parallelize(i: Int) {imm}:
                 var idx = i * self.simd_width
                 mat.data.unsafe_store(idx, cmp.unsafe_ptr().unsafe_load[width=self.simd_width](idx).select(_true, _false))
-            parallelize[vectorize_parallelize](n_vects)
+            parallelize(vectorize_parallelize, n_vects)
         return mat^
 
     def where(self, cmp: List[Scalar[DType.bool]], _true: Matrix, _false: Float32) -> Matrix:
@@ -702,11 +694,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             vectorize[self.simd_width](self.size, convert)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def vectorize_parallelize(i: Int):
+
+            def vectorize_parallelize(i: Int) {imm}:
                 var idx = i * self.simd_width
                 mat.data.unsafe_store(idx, cmp.unsafe_ptr().unsafe_load[width=self.simd_width](idx).select(_true.data.unsafe_load[width=self.simd_width](idx), _false))
-            parallelize[vectorize_parallelize](n_vects)
+            parallelize(vectorize_parallelize, n_vects)
         return mat^
 
     def where(self, cmp: List[Scalar[DType.bool]], _true: Float32, _false: Matrix) -> Matrix:
@@ -717,11 +709,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             vectorize[self.simd_width](self.size, convert)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def vectorize_parallelize(i: Int):
+
+            def vectorize_parallelize(i: Int) {imm}:
                 var idx = i * self.simd_width
                 mat.data.unsafe_store(idx, cmp.unsafe_ptr().unsafe_load[width=self.simd_width](idx).select(_true, _false.data.unsafe_load[width=self.simd_width](idx)))
-            parallelize[vectorize_parallelize](n_vects)
+            parallelize(vectorize_parallelize, n_vects)
         return mat^
 
     @inline(.always)
@@ -733,11 +725,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             vectorize[self.simd_width](self.size, convert)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def vectorize_parallelize(i: Int):
+
+            def vectorize_parallelize(i: Int) {imm}:
                 var idx = i * self.simd_width
                 mat.data.unsafe_store(idx, cmp.unsafe_ptr().unsafe_load[width=self.simd_width](idx).select(_true.data.unsafe_load[width=self.simd_width](idx), _false.data.unsafe_load[width=self.simd_width](idx)))
-            parallelize[vectorize_parallelize](n_vects)
+            parallelize(vectorize_parallelize, n_vects)
         return mat^
 
     @inline(.always)
@@ -752,15 +744,14 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
                     tmpPtr = tmpPtr.unsafe_offset(simd_width * mat.height)
                 vectorize[self.simd_width](self.height, convert)
         else:
-            @__parameter
-            def p(i: Int):
+            def p(i: Int) {imm}:
                 var tmpPtr = self.data.unsafe_offset(i)
         
                 def pconvert[simd_width: Int](idx: Int) {mat, i, mut tmpPtr}:
                     mat.data.unsafe_store(idx + i * mat.width, tmpPtr.unsafe_strided_load[width=simd_width](mat.height))
                     tmpPtr = tmpPtr.unsafe_offset(simd_width * mat.height)
                 vectorize[self.simd_width](self.height, pconvert)
-            parallelize[p](self.width)
+            parallelize(p, self.width)
         return mat^
 
     @inline(.always)
@@ -775,15 +766,14 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
                     tmpPtr = tmpPtr.unsafe_offset(simd_width * mat.width)
                 vectorize[self.simd_width](self.width, convert)
         else:
-            @__parameter
-            def p(i: Int):
+            def p(i: Int) {imm}:
                 var tmpPtr = self.data.unsafe_offset(i)
         
                 def pconvert[simd_width: Int](idx: Int) {mat, i, mut tmpPtr}:
                     mat.data.unsafe_store(idx + i * mat.height, tmpPtr.unsafe_strided_load[width=simd_width](mat.width))
                     tmpPtr = tmpPtr.unsafe_offset(simd_width * mat.width)
                 vectorize[self.simd_width](self.width, pconvert)
-            parallelize[p](self.height)
+            parallelize(p, self.height)
         return mat^
 
     @inline(.always)
@@ -820,39 +810,37 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             if self.width < 768:
                 for i in range(self.width):
                     if self.order == 'c':
-                        mat.data[unsafe_offset=i] = self['', i, unsafe=True].sum()
+                        mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].sum()
                     else:
-                        mat.data[unsafe_offset=i] = reduction.sum(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height))
+                        mat.data.unsafe_offset(i)[] = reduction.sum(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height))
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {imm}:
                     try:
                         if self.order == 'c':
-                            mat.data[unsafe_offset=i] = self['', i, unsafe=True].sum()
+                            mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].sum()
                         else:
-                            mat.data[unsafe_offset=i] = reduction.sum(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height))
+                            mat.data.unsafe_offset(i)[] = reduction.sum(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height))
                     except e:
                         print('Error:', e)
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         elif axis == 1:
             mat = Matrix(self.height, 1, order= self.order)
             if self.height < 768:
                 for i in range(self.height):
                     if self.order == 'c':
-                        mat.data[unsafe_offset=i] = reduction.sum(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width))
+                        mat.data.unsafe_offset(i)[] = reduction.sum(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width))
                     else:
-                        mat.data[unsafe_offset=i] = self[i, unsafe=True].sum()
+                        mat.data.unsafe_offset(i)[] = self[i, unsafe=True].sum()
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {imm}:
                     try:
                         if self.order == 'c':
-                            mat.data[unsafe_offset=i] = reduction.sum(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width))
+                            mat.data.unsafe_offset(i)[] = reduction.sum(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width))
                         else:
-                            mat.data[unsafe_offset=i] = self[i, unsafe=True].sum()
+                            mat.data.unsafe_offset(i)[] = self[i, unsafe=True].sum()
                     except e:
                         print('Error:', e)
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return mat^
 
     @inline(.always)
@@ -876,15 +864,14 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
         var mat = Matrix(1, self.width, order= self.order)
         if self.width < 768:
             for i in range(self.width):
-                mat.data[unsafe_offset=i] = self['', i, unsafe=True].mean_slow()
+                mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].mean_slow()
         else:
-            @__parameter
-            def p0(i: Int):
+            def p0(i: Int) {imm}:
                 try:
-                    mat.data[unsafe_offset=i] = self['', i, unsafe=True].mean_slow()
+                    mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].mean_slow()
                 except e:
                     print('Error:', e)
-            parallelize[p0](self.width)
+            parallelize(p0, self.width)
         return mat^
 
     @inline(.always)
@@ -903,39 +890,37 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             if self.width < 768:
                 for i in range(self.width):
                     if self.order == 'c':
-                        mat.data[unsafe_offset=i] = self['', i, unsafe=True]._var(correction=correction)
+                        mat.data.unsafe_offset(i)[] = self['', i, unsafe=True]._var(correction=correction)
                     else:
-                        mat.data[unsafe_offset=i] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height), correction=Int(correction))
+                        mat.data.unsafe_offset(i)[] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height), correction=Int(correction))
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {imm}:
                     try:
                         if self.order == 'c':
-                            mat.data[unsafe_offset=i] = self['', i, unsafe=True]._var(correction=correction)
+                            mat.data.unsafe_offset(i)[] = self['', i, unsafe=True]._var(correction=correction)
                         else:
-                            mat.data[unsafe_offset=i] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height), correction=Int(correction))
+                            mat.data.unsafe_offset(i)[] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height), correction=Int(correction))
                     except e:
                         print('Error:', e)
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         elif axis == 1:
             mat = Matrix(self.height, 1, order= self.order)
             if self.height < 768:
                 for i in range(self.height):
                     if self.order == 'c':
-                        mat.data[unsafe_offset=i] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width), correction=Int(correction))
+                        mat.data.unsafe_offset(i)[] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width), correction=Int(correction))
                     else:
-                        mat.data[unsafe_offset=i] = self[i, unsafe=True]._var(correction=correction)
+                        mat.data.unsafe_offset(i)[] = self[i, unsafe=True]._var(correction=correction)
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {imm}:
                     try:
                         if self.order == 'c':
-                            mat.data[unsafe_offset=i] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width), correction=Int(correction))
+                            mat.data.unsafe_offset(i)[] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width), correction=Int(correction))
                         else:
-                            mat.data[unsafe_offset=i] = self[i, unsafe=True]._var(correction=correction)
+                            mat.data.unsafe_offset(i)[] = self[i, unsafe=True]._var(correction=correction)
                     except e:
                         print('Error:', e)
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return mat^
 
     @inline(.always)
@@ -946,39 +931,37 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             if self.width < 768:
                 for i in range(self.width):
                     if self.order == 'c':
-                        mat.data[unsafe_offset=i] = self['', i, unsafe=True]._var(_mean.data[unsafe_offset=i], correction=correction)
+                        mat.data.unsafe_offset(i)[] = self['', i, unsafe=True]._var(_mean.data.unsafe_offset(i)[], correction=correction)
                     else:
-                        mat.data[unsafe_offset=i] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height), mean_value=_mean.data[unsafe_offset=i], correction=Int(correction))
+                        mat.data.unsafe_offset(i)[] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height), mean_value=_mean.data.unsafe_offset(i)[], correction=Int(correction))
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {imm}:
                     try:
                         if self.order == 'c':
-                            mat.data[unsafe_offset=i] = self['', i, unsafe=True]._var(_mean.data[unsafe_offset=i], correction=correction)
+                            mat.data.unsafe_offset(i)[] = self['', i, unsafe=True]._var(_mean.data.unsafe_offset(i)[], correction=correction)
                         else:
-                            mat.data[unsafe_offset=i] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height), mean_value=_mean.data[unsafe_offset=i], correction=Int(correction))
+                            mat.data.unsafe_offset(i)[] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.height), length=self.height), mean_value=_mean.data.unsafe_offset(i)[], correction=Int(correction))
                     except e:
                         print('Error:', e)
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         elif axis == 1:
             mat = Matrix(self.height, 1, order= self.order)
             if self.height < 768:
                 for i in range(self.height):
                     if self.order == 'c':
-                        mat.data[unsafe_offset=i] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width), mean_value=_mean.data[unsafe_offset=i], correction=Int(correction))
+                        mat.data.unsafe_offset(i)[] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width), mean_value=_mean.data.unsafe_offset(i)[], correction=Int(correction))
                     else:
-                        mat.data[unsafe_offset=i] = self[i, unsafe=True]._var(_mean.data[unsafe_offset=i], correction=correction)
+                        mat.data.unsafe_offset(i)[] = self[i, unsafe=True]._var(_mean.data.unsafe_offset(i)[], correction=correction)
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {imm}:
                     try:
                         if self.order == 'c':
-                            mat.data[unsafe_offset=i] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width), mean_value=_mean.data[unsafe_offset=i], correction=Int(correction))
+                            mat.data.unsafe_offset(i)[] = reduction.variance(Span(unsafe_ptr=self.data.unsafe_offset(i * self.width), length=self.width), mean_value=_mean.data.unsafe_offset(i)[], correction=Int(correction))
                         else:
-                            mat.data[unsafe_offset=i] = self[i, unsafe=True]._var(_mean.data[unsafe_offset=i], correction=correction)
+                            mat.data.unsafe_offset(i)[] = self[i, unsafe=True]._var(_mean.data.unsafe_offset(i)[], correction=correction)
                     except e:
                         print('Error:', e)
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return mat^
 
     @inline(.always)
@@ -996,28 +979,26 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             mat = Matrix(1, self.width, order= self.order)
             if self.width < 768:
                 for i in range(self.width):
-                    mat.data[unsafe_offset=i] = self['', i, unsafe=True].std(correction=correction)
+                    mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].std(correction=correction)
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self['', i, unsafe=True].std(correction=correction)
+                        mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].std(correction=correction)
                     except e:
                         print('Error:', e)
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         elif axis == 1:
             mat = Matrix(self.height, 1, order= self.order)
             if self.height < 768:
                 for i in range(self.height):
-                    mat.data[unsafe_offset=i] = self[i, unsafe=True].std(correction=correction)
+                    mat.data.unsafe_offset(i)[] = self[i, unsafe=True].std(correction=correction)
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self[i, unsafe=True].std(correction=correction)
+                        mat.data.unsafe_offset(i)[] = self[i, unsafe=True].std(correction=correction)
                     except e:
                         print('Error:', e)
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return mat^
 
     @inline(.always)
@@ -1027,28 +1008,26 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             mat = Matrix(1, self.width, order= self.order)
             if self.width < 768:
                 for i in range(self.width):
-                    mat.data[unsafe_offset=i] = self['', i, unsafe=True].std(_mean.data[unsafe_offset=i], correction=correction)
+                    mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].std(_mean.data.unsafe_offset(i)[], correction=correction)
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self['', i, unsafe=True].std(_mean.data[unsafe_offset=i], correction=correction)
+                        mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].std(_mean.data.unsafe_offset(i)[], correction=correction)
                     except e:
                         print('Error:', e)
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         elif axis == 1:
             mat = Matrix(self.height, 1, order= self.order)
             if self.height < 768:
                 for i in range(self.height):
-                    mat.data[unsafe_offset=i] = self[i, unsafe=True].std(_mean.data[unsafe_offset=i], correction=correction)
+                    mat.data.unsafe_offset(i)[] = self[i, unsafe=True].std(_mean.data.unsafe_offset(i)[], correction=correction)
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self[i, unsafe=True].std(_mean.data[unsafe_offset=i], correction=correction)
+                        mat.data.unsafe_offset(i)[] = self[i, unsafe=True].std(_mean.data.unsafe_offset(i)[], correction=correction)
                     except e:
                         print('Error:', e)
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return mat^
 
     def std_slow(self, _mean: Float32) raises -> Float32:
@@ -1060,28 +1039,26 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             mat = Matrix(1, self.width, order= self.order)
             if self.width < 768:
                 for i in range(self.width):
-                    mat.data[unsafe_offset=i] = self['', i, unsafe=True].std_slow(_mean.data[unsafe_offset=i])
+                    mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].std_slow(_mean.data.unsafe_offset(i)[])
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self['', i, unsafe=True].std_slow(_mean.data[unsafe_offset=i])
+                        mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].std_slow(_mean.data.unsafe_offset(i)[])
                     except e:
                         print('Error:', e)
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         elif axis == 1:
             mat = Matrix(self.height, 1, order= self.order)
             if self.height < 768:
                 for i in range(self.height):
-                    mat.data[unsafe_offset=i] = self[i, unsafe=True].std_slow(_mean.data[unsafe_offset=i])
+                    mat.data.unsafe_offset(i)[] = self[i, unsafe=True].std_slow(_mean.data.unsafe_offset(i)[])
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self[i, unsafe=True].std_slow(_mean.data[unsafe_offset=i])
+                        mat.data.unsafe_offset(i)[] = self[i, unsafe=True].std_slow(_mean.data.unsafe_offset(i)[])
                     except e:
                         print('Error:', e)
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return mat^
 
     @inline(.always)
@@ -1093,11 +1070,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             vectorize[self.simd_width](self.size, math_vectorize)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def math_vectorize_parallelize(i: Int):
+
+            def math_vectorize_parallelize(i: Int) {imm}:
                 var idx = i * self.simd_width
                 mat.data.unsafe_store(idx, abs(self.data.unsafe_load[width=self.simd_width](idx)))
-            parallelize[math_vectorize_parallelize](n_vects)
+            parallelize(math_vectorize_parallelize, n_vects)
         return mat^
 
     @inline(.always)
@@ -1116,7 +1093,7 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def argmin(self) -> Int:
         var output = Matrix(1, 1)
         argn[False](self, output)
-        var min_index = Int(output.data[unsafe_offset=0])
+        var min_index = Int(output.data.unsafe_offset(0)[])
         _ = output
         if self.order == 'c':
             return min_index
@@ -1126,34 +1103,30 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def argmin(self, axis: Int) -> List[Int]:
         var vect: List[Int]
         if axis == 0:
-            vect = List[Int](capacity=self.width)
-            vect.resize(self.width, 0)
+            vect = List[Int](length=self.width, fill=0)
             if self.width < 512:
                 for i in range(self.width):
                     vect[i] = self['', i, unsafe=True].argmin()
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {mut vect, self}:
                     vect[i] = self['', i, unsafe=True].argmin()
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         else:
-            vect = List[Int](capacity=self.height)
-            vect.resize(self.height, 0)
+            vect = List[Int](length=self.height, fill=0)
             if self.height < 512:
                 for i in range(self.height):
                     vect[i] = self[i, unsafe=True].argmin()
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {mut vect, self}:
                     vect[i] = self[i, unsafe=True].argmin()
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return vect^
 
     @inline(.always)
     def argmax(self) -> Int:
         var output = Matrix(1, 1)
         argn[True](self, output)
-        var max_index = Int(output.data[unsafe_offset=0])
+        var max_index = Int(output.data.unsafe_offset(0)[])
         _ = output
         if self.order == 'c':
             return max_index
@@ -1163,52 +1136,46 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def argmax(self, axis: Int) -> List[Int]:
         var vect: List[Int]
         if axis == 0:
-            vect = List[Int](capacity=self.width)
-            vect.resize(self.width, 0)
+            vect = List[Int](length=self.width, fill=0)
             if self.width < 512:
                 for i in range(self.width):
                     vect[i] = self['', i, unsafe=True].argmax()
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {mut vect, self}:
                     vect[i] = self['', i, unsafe=True].argmax()
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         else:
-            vect = List[Int](capacity=self.height)
-            vect.resize(self.height, 0)
+            vect = List[Int](length=self.height, fill=0)
             if self.height < 512:
                 for i in range(self.height):
                     vect[i] = self[i, unsafe=True].argmax()
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {mut vect, self}:
                     vect[i] = self[i, unsafe=True].argmax()
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return vect^
 
     @inline(.always)
     def argmax_f(self, axis: Int) -> Matrix:
         if axis == 0:
-            var vect = alloc(Layout[Float32](count=self.width)).unsafe_leak()
+            var vect = alloc(Layout[Float32](length=self.width)).unsafe_leak()
             if self.width < 512:
                 for i in range(self.width):
-                    vect[unsafe_offset=i] = Float32(self['', i, unsafe=True].argmax())
+                    vect.unsafe_offset(i)[] = Float32(self['', i, unsafe=True].argmax())
             else:
-                @__parameter
-                def p0(i: Int):
-                    vect[unsafe_offset=i] = Float32(self['', i, unsafe=True].argmax())
-                parallelize[p0](self.width)
+                def p0(i: Int) {mut vect, self}:
+                    vect.unsafe_offset(i)[] = Float32(self['', i, unsafe=True].argmax())
+                parallelize(p0, self.width)
             return Matrix(vect, 1, self.width, self.order)
         else:
-            var vect = alloc(Layout[Float32](count=self.height)).unsafe_leak()
+            var vect = alloc(Layout[Float32](length=self.height)).unsafe_leak()
             if self.height < 512:
                 for i in range(self.height):
-                    vect[unsafe_offset=i] = Float32(self[i, unsafe=True].argmax())
+                    vect.unsafe_offset(i)[] = Float32(self[i, unsafe=True].argmax())
             else:
-                @__parameter
-                def p1(i: Int):
-                    vect[unsafe_offset=i] = Float32(self[i, unsafe=True].argmax())
-                parallelize[p1](self.height)
+                def p1(i: Int) {mut vect, self}:
+                    vect.unsafe_offset(i)[] = Float32(self[i, unsafe=True].argmax())
+                parallelize(p1, self.height)
             return Matrix(vect, self.height, 1, self.order)
 
     @inline(.always)
@@ -1217,15 +1184,12 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
 
         def cmp_fn(a: Int, b: Int) {self} -> Bool:
             comptime if ascending:
-                return self.data[unsafe_offset=a] < self.data[unsafe_offset=b]
+                return self.data.unsafe_offset(a)[] < self.data.unsafe_offset(b)[]
             else:
-                return self.data[unsafe_offset=a] > self.data[unsafe_offset=b]
+                return self.data.unsafe_offset(a)[] > self.data.unsafe_offset(b)[]
 
         sort(
-            Span[
-                Int,
-                origin_of(sorted_indices),
-            ](unsafe_ptr=sorted_indices.unsafe_ptr(), length=len(sorted_indices)),
+            Span(unsafe_ptr=sorted_indices.unsafe_ptr(), length=len(sorted_indices)),
             cmp_fn
         )
         return sorted_indices^
@@ -1241,28 +1205,26 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             mat = Matrix(1, self.width, order= self.order)
             if self.width < 768:
                 for i in range(self.width):
-                    mat.data[unsafe_offset=i] = self['', i, unsafe=True].min()
+                    mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].min()
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self['', i, unsafe=True].min()
+                        mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].min()
                     except e:
                         print('Error:', e)
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         elif axis == 1:
             mat = Matrix(self.height, 1, order= self.order)
             if self.height < 768:
                 for i in range(self.height):
-                    mat.data[unsafe_offset=i] = self[i, unsafe=True].min()
+                    mat.data.unsafe_offset(i)[] = self[i, unsafe=True].min()
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self[i, unsafe=True].min()
+                        mat.data.unsafe_offset(i)[] = self[i, unsafe=True].min()
                     except e:
                         print('Error:', e)
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return mat^
 
     @inline(.always)
@@ -1276,28 +1238,26 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             mat = Matrix(1, self.width, order= self.order)
             if self.width < 768:
                 for i in range(self.width):
-                    mat.data[unsafe_offset=i] = self['', i, unsafe=True].max()
+                    mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].max()
             else:
-                @__parameter
-                def p0(i: Int):
+                def p0(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self['', i, unsafe=True].max()
+                        mat.data.unsafe_offset(i)[] = self['', i, unsafe=True].max()
                     except e:
                         print('Error:', e)
-                parallelize[p0](self.width)
+                parallelize(p0, self.width)
         elif axis == 1:
             mat = Matrix(self.height, 1, order= self.order)
             if self.height < 768:
                 for i in range(self.height):
-                    mat.data[unsafe_offset=i] = self[i, unsafe=True].max()
+                    mat.data.unsafe_offset(i)[] = self[i, unsafe=True].max()
             else:
-                @__parameter
-                def p1(i: Int):
+                def p1(i: Int) {imm}:
                     try:
-                        mat.data[unsafe_offset=i] = self[i, unsafe=True].max()
+                        mat.data.unsafe_offset(i)[] = self[i, unsafe=True].max()
                     except e:
                         print('Error:', e)
-                parallelize[p1](self.height)
+                parallelize(p1, self.height)
         return mat^
 
     @inline(.always)
@@ -1353,21 +1313,19 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def outer(self, rhs: Matrix) raises -> Matrix:
         var mat = Matrix(self.size, rhs.size, order= self.order)
         if mat.order == 'c':
-            @__parameter
-            def p1(i: Int):
+            def p1(i: Int) {mut mat, self, rhs}:
                 try:
-                    mat[i] = self.data[unsafe_offset=i] * rhs
+                    mat[i] = self.data.unsafe_offset(i)[] * rhs
                 except e:
                     print('Error:', e)
-            parallelize[p1](mat.height)
+            parallelize(p1, mat.height)
         else:
-            @__parameter
-            def p2(i: Int):
+            def p2(i: Int) {mut mat, self, rhs}:
                 try:
-                    mat['', i] = self * rhs.data[unsafe_offset=i]
+                    mat['', i] = self * rhs.data.unsafe_offset(i)[]
                 except e:
                     print('Error:', e)
-            parallelize[p2](mat.width)
+            parallelize(p2, mat.width)
         return mat^
 
     def concatenate(self, rhs: Matrix, axis: Int) raises -> Matrix:
@@ -1378,19 +1336,17 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
                 unsafe_memcpy(dest=mat.data, src=self.data, count=self.size)
                 unsafe_memcpy(dest=mat.data.unsafe_offset(self.size), src=rhs.data, count=rhs.size)
             else:
-                @__parameter
-                def pf(i: Int):
+                def pf(i: Int) {imm}:
                     unsafe_memcpy(dest=mat.data.unsafe_offset(i * mat.height), src=self.data.unsafe_offset(i * self.height), count=self.height)
                     unsafe_memcpy(dest=mat.data.unsafe_offset(i * mat.height + self.height), src=rhs.data.unsafe_offset(i * rhs.height), count=rhs.height)
-                parallelize[pf](self.width)
+                parallelize(pf, self.width)
         elif axis == 1:
             mat = Matrix(self.height, self.width + rhs.width, order= self.order)
             if self.order == 'c' and self.width > 1:
-                @__parameter
-                def pc(i: Int):
+                def pc(i: Int) {imm}:
                     unsafe_memcpy(dest=mat.data.unsafe_offset(i * mat.width), src=self.data.unsafe_offset(i * self.width), count=self.width)
                     unsafe_memcpy(dest=mat.data.unsafe_offset(i * mat.width + self.width), src=rhs.data.unsafe_offset(i * rhs.width), count=rhs.width)
-                parallelize[pc](self.height)
+                parallelize(pc, self.height)
             else:
                 unsafe_memcpy(dest=mat.data, src=self.data, count=self.size)
                 unsafe_memcpy(dest=mat.data.unsafe_offset(self.size), src=rhs.data, count=rhs.size)
@@ -1399,28 +1355,26 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     @inline(.always)
     def bincount(self) raises -> List[Int]:
         var max_val = Int(self.max())
-        var vect = List[Int](capacity=max_val + 1)
-        vect.resize(max_val + 1, 0)
+        var vect = List[Int](length=max_val + 1, fill=0)
 
         for i in range(self.size):
-            vect[Int(self.data[unsafe_offset=i])] += 1
+            vect[Int(self.data.unsafe_offset(i)[])] += 1
         return vect^
 
     @inline(.always)
     def bincount(self, weights: Matrix) raises -> List[Int]:
         var max_val = Int(self.max())
-        var vect = List[Int](capacity=max_val + 1)
-        vect.resize(max_val + 1, 0)
+        var vect = List[Int](length=max_val + 1, fill=0)
 
         for i in range(self.size):
-            vect[Int(self.data[unsafe_offset=i])] += Int(weights.data[unsafe_offset=i])
+            vect[Int(self.data.unsafe_offset(i)[])] += Int(weights.data.unsafe_offset(i)[])
         return vect^
 
     @inline(.always)
     def unique(self) -> List[List[Int]]:
         var freq = List[List[Int]]()
         for i in range(self.size):
-            var data = Int(self.data[unsafe_offset=i])
+            var data = Int(self.data.unsafe_offset(i)[])
             if len(freq) <= data:
                 for _ in range(data - len(freq) + 1):
                     freq.append(List[Int]())
@@ -1431,18 +1385,18 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def unique(self, weights: Matrix) -> List[List[Int]]:
         var freq = List[List[Int]]()
         for i in range(self.size):
-            var data = Int(self.data[unsafe_offset=i])
+            var data = Int(self.data.unsafe_offset(i)[])
             if len(freq) <= data:
                 for _ in range(data - len(freq) + 1):
                     freq.append(List[Int]())
-            for _ in range(Int(weights.data[unsafe_offset=i])):
+            for _ in range(Int(weights.data.unsafe_offset(i)[])):
                 freq[data].append(i)
         return freq^
 
     @inline(.always)
     def is_uniquef(self) -> Int:
         for i in range(1, self.size):
-            if self.data[unsafe_offset=i - 1] != self.data[unsafe_offset=i]:
+            if self.data.unsafe_offset(i - 1)[] != self.data.unsafe_offset(i)[]:
                 return 0
         return 1
 
@@ -1484,15 +1438,14 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
     def rand_choice(arang: Int, size: Int, replace: Bool = True, seed: Bool = True) raises -> List[Int]:
         if seed:
             random.seed()
-        var result = List[Int](capacity=size)
-        result.resize(size, 0)
+        var result = List[Int](length=size, fill=0)
         if replace:
             random.randint(result.unsafe_ptr(), size, 0, arang - 1)
         else:
             var indices = fill_indices(arang)
             for i in range(size):
                 var j = Int(random.random_ui64(UInt64(i), UInt64(arang - 1)))
-                indices[unsafe_offset=i], indices[unsafe_offset=j] = indices[unsafe_offset=j], indices[unsafe_offset=i]
+                indices.unsafe_offset(i)[], indices.unsafe_offset(j)[] = indices.unsafe_offset(j)[], indices.unsafe_offset(i)[]
             unsafe_memcpy(dest=result.unsafe_ptr(), src=indices, count=size)
             indices.unsafe_free()
         return result^
@@ -1535,10 +1488,9 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             for i in range(mat.height):
                 mat[i, unsafe=True] = self
         else:
-            @__parameter
-            def broadcast(i: Int):
+            def broadcast(i: Int) {mut mat, self}:
                 mat[i, unsafe=True] = self
-            parallelize[broadcast](mat.height)
+            parallelize(broadcast, mat.height)
         return mat^
 
     @inline(.always)
@@ -1548,10 +1500,9 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             for i in range(mat.width):
                 mat['', i, unsafe=True] = self
         else:
-            @__parameter
-            def broadcast(i: Int):
+            def broadcast(i: Int) {mut mat, self}:
                 mat['', i, unsafe=True] = self
-            parallelize[broadcast](mat.width)
+            parallelize(broadcast, mat.width)
         return mat^
 
     @inline(.always)
@@ -1560,36 +1511,34 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
 
     @inline(.always)
     def _elemwise_scalar_cmp[func: def[dtype: DType, width: Int](SIMD[dtype, width],SIMD[dtype, width]) thin->SIMD[DType.bool, width]](self, rhs: Float32) -> List[Scalar[DType.bool]]:
-        var result = List[Scalar[DType.bool]](capacity=self.size)
-        result.resize(self.size, 0)
+        var result = List[Scalar[DType.bool]](length=self.size, fill=0)
         if self.size < 524288:
             def convert[simd_width: Int](idx: Int) {mut result, self, rhs}:
                 result.unsafe_ptr().unsafe_store(idx, func(self.data.unsafe_load[width=simd_width](idx), rhs))
             vectorize[self.simd_width](self.size, convert)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def vectorize_parallelize(i: Int):
+
+            def vectorize_parallelize(i: Int) {self, mut result, rhs}:
                 var idx = i * self.simd_width
                 result.unsafe_ptr().unsafe_store(idx, func(self.data.unsafe_load[width=self.simd_width](idx), rhs))
-            parallelize[vectorize_parallelize](n_vects)
+            parallelize(vectorize_parallelize, n_vects)
         return result^
 
     @inline(.always)
     def _elemwise_matrix_cmp[func: def[dtype: DType, width: Int](SIMD[dtype, width],SIMD[dtype, width]) thin->SIMD[DType.bool, width]](self, rhs: Self) -> List[Scalar[DType.bool]]:
-        var result = List[Scalar[DType.bool]](capacity=self.size)
-        result.resize(self.size, 0)
+        var result = List[Scalar[DType.bool]](length=self.size, fill=0)
         if self.size < 524288:
             def convert[simd_width: Int](idx: Int) {mut result, self, rhs}:
                 result.unsafe_ptr().unsafe_store(idx, func(self.data.unsafe_load[width=simd_width](idx), rhs.data.unsafe_load(idx)))
             vectorize[self.simd_width](self.size, convert)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def vectorize_parallelize(i: Int):
+
+            def vectorize_parallelize(i: Int) {self, mut result, rhs}:
                 var idx = i * self.simd_width
                 result.unsafe_ptr().unsafe_store(idx, func(self.data.unsafe_load[width=self.simd_width](idx), rhs.data.unsafe_load(idx)))
-            parallelize[vectorize_parallelize](n_vects)
+            parallelize(vectorize_parallelize, n_vects)
         return result^
 
     @inline(.always)
@@ -1613,11 +1562,11 @@ struct Matrix(Writable, Copyable, ImplicitlyCopyable, Sized):
             vectorize[self.simd_width](self.size, math_vectorize)
         else:
             var n_vects = Int(math.ceil(self.size / self.simd_width))
-            @__parameter
-            def math_vectorize_parallelize(i: Int):
+
+            def math_vectorize_parallelize(i: Int) {imm}:
                 var idx = i * self.simd_width
                 mat.data.unsafe_store(idx, func(self.data.unsafe_load[width=self.simd_width](idx)))
-            parallelize[math_vectorize_parallelize](n_vects)
+            parallelize(math_vectorize_parallelize, n_vects)
         return mat^
 
     def write_to[W: Writer](self, mut writer: W):

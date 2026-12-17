@@ -1,6 +1,6 @@
 # Based on hdbscan (https://github.com/scikit-learn-contrib/hdbscan) _hdbscan_tree.pyx by Leland McInnes.
 
-from std.memory import unsafe_memset_zero, Layout
+from std.memory import unsafe_memset_zero, alloc, Layout
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.utils.utils import fill_indices_list
 from std import math
@@ -14,8 +14,7 @@ comptime simd_width: Int = 4 * simd_width_of[DType.int]() if CompilationTarget.i
 
 @inline(.always)
 def arange(start: Int, stop: Int) -> List[Int]:
-    var buff = List[Int](capacity=stop - start)
-    buff.resize(stop - start, 0)
+    var buff = List[Int](length=stop - start, fill=0)
     for i in range(stop - start):
         buff[i] = i + start
     return buff^
@@ -66,8 +65,7 @@ def condense_tree(hierarchy: Matrix, min_cluster_size: Int=10) raises -> Tuple[D
 
     var node_list = bfs_from_hierarchy(hierarchy, root)
 
-    var relabel = List[Int](capacity=root + 1)
-    relabel.resize(root + 1, 0)
+    var relabel = List[Int](length=root + 1, fill=0)
     relabel[root] = num_points
 
     var result_int = Dict[String, List[Int]]()
@@ -76,8 +74,7 @@ def condense_tree(hierarchy: Matrix, min_cluster_size: Int=10) raises -> Tuple[D
     result_int['child_size'] = List[Int]()
 
     var result_float = List[Float32]()
-    var ignore = List[Int8](capacity=root + 1)
-    ignore.resize(root + 1, 0)
+    var ignore = List[Int8](length=root + 1, fill=0)
 
     for node in node_list:
 
@@ -161,9 +158,9 @@ def condense_tree(hierarchy: Matrix, min_cluster_size: Int=10) raises -> Tuple[D
 
 def compute_stability(condensed_tree: Dict[String, List[Int]], lambda_vals: List[Float32]) raises -> Dict[Int, Float32]:
 
-    var largest_child = reduction.max(Span[Int, origin_of(condensed_tree['child'])](unsafe_ptr=condensed_tree['child'].unsafe_ptr(), length=len(condensed_tree['child'])))
-    var smallest_cluster = reduction.min(Span[Int, origin_of(condensed_tree['parent'])](unsafe_ptr=condensed_tree['parent'].unsafe_ptr(), length=len(condensed_tree['parent'])))
-    var num_clusters = (reduction.max(Span[Int, origin_of(condensed_tree['parent'])](unsafe_ptr=condensed_tree['parent'].unsafe_ptr(), length=len(condensed_tree['parent']))) -
+    var largest_child = reduction.max(Span(unsafe_ptr=condensed_tree['child'].unsafe_ptr(), length=len(condensed_tree['child'])))
+    var smallest_cluster = reduction.min(Span(unsafe_ptr=condensed_tree['parent'].unsafe_ptr(), length=len(condensed_tree['parent'])))
+    var num_clusters = (reduction.max(Span(unsafe_ptr=condensed_tree['parent'].unsafe_ptr(), length=len(condensed_tree['parent']))) -
                                    smallest_cluster + 1)
 
     var parents = condensed_tree['parent'].copy()
@@ -174,8 +171,7 @@ def compute_stability(condensed_tree: Dict[String, List[Int]], lambda_vals: List
         largest_child = smallest_cluster
 
     var sorted_children = condensed_tree['child'].copy()
-    var sorted_lambdas = List[Float32](capacity=len(lambdas))
-    sorted_lambdas.resize(len(lambdas), 0)
+    var sorted_lambdas = List[Float32](length=len(lambdas), fill=0)
 
     var sorted_indices = fill_indices_list(len(sorted_children))
 
@@ -183,16 +179,12 @@ def compute_stability(condensed_tree: Dict[String, List[Int]], lambda_vals: List
         return sorted_children[a] < sorted_children[b]
 
     sort(
-            Span[
-                Int,
-                origin_of(sorted_indices),
-            ](unsafe_ptr=sorted_indices.unsafe_ptr(), length=len(sorted_indices)), cmp_int)
+            Span(unsafe_ptr=sorted_indices.unsafe_ptr(), length=len(sorted_indices)), cmp_int)
     for i, idx in enumerate(sorted_indices):
         sorted_children[i] = condensed_tree['child'][idx]
         sorted_lambdas[i] = lambdas[idx]
 
-    var births = List[Float32](capacity=largest_child + 1)
-    births.resize(largest_child + 1, nan[DType.float32]())
+    var births = List[Float32](length=largest_child + 1, fill=nan[DType.float32]())
 
     var current_child = -1
     var min_lambda: Float32 = 0.0
@@ -216,8 +208,7 @@ def compute_stability(condensed_tree: Dict[String, List[Int]], lambda_vals: List
         births[current_child] = min_lambda
     births[smallest_cluster] = 0.0
 
-    var result_arr = List[Float32](capacity=num_clusters)
-    result_arr.resize(num_clusters, 0)
+    var result_arr = List[Float32](length=num_clusters, fill=0)
 
     for i in range(len(parents)):
         var parent = parents[i]
@@ -227,7 +218,7 @@ def compute_stability(condensed_tree: Dict[String, List[Int]], lambda_vals: List
 
         result_arr[result_index] += (lambda_ - births[parent]) * Float32(child_size)
 
-    var ids = arange(smallest_cluster, reduction.max(Span[Int, origin_of(condensed_tree['parent'])](unsafe_ptr=condensed_tree['parent'].unsafe_ptr(), length=len(condensed_tree['parent']))) + 1)
+    var ids = arange(smallest_cluster, reduction.max(Span(unsafe_ptr=condensed_tree['parent'].unsafe_ptr(), length=len(condensed_tree['parent']))) + 1)
     var result_pre_dict = Dict[Int, Float32]()
     for i in range(num_clusters):
         result_pre_dict[ids[i]] = result_arr[i]
@@ -252,14 +243,12 @@ def bfs_from_cluster_tree(tree: Dict[String, List[Int]], bfs_root: Int) raises -
 
 
 def max_lambdas(tree: Dict[String, List[Int]], lambda_vals: List[Float32]) raises -> List[Float32]:
-    var largest_parent = reduction.max(Span[Int, origin_of(tree['parent'])](unsafe_ptr=tree['parent'].unsafe_ptr(), length=len(tree['parent'])))
+    var largest_parent = reduction.max(Span(unsafe_ptr=tree['parent'].unsafe_ptr(), length=len(tree['parent'])))
 
-    var deaths = List[Float32](capacity=largest_parent + 1)
-    deaths.resize(largest_parent + 1, 0)
+    var deaths = List[Float32](length=largest_parent + 1, fill=0)
 
     var sorted_parents = tree['parent'].copy()
-    var sorted_lambdas = List[Float32](capacity=len(lambda_vals))
-    sorted_lambdas.resize(len(lambda_vals), 0)
+    var sorted_lambdas = List[Float32](length=len(lambda_vals), fill=0)
 
     var sorted_indices = fill_indices_list(len(sorted_parents))
 
@@ -267,10 +256,7 @@ def max_lambdas(tree: Dict[String, List[Int]], lambda_vals: List[Float32]) raise
         return sorted_parents[a] < sorted_parents[b]
 
     sort(
-            Span[
-                Int,
-                origin_of(sorted_indices),
-            ](unsafe_ptr=sorted_indices.unsafe_ptr(), length=len(sorted_indices)), cmp_int)
+            Span(unsafe_ptr=sorted_indices.unsafe_ptr(), length=len(sorted_indices)), cmp_int)
     for i, idx in enumerate(sorted_indices):
         sorted_parents[i] = tree['parent'][idx]
         sorted_lambdas[i] = lambda_vals[idx]
@@ -306,11 +292,10 @@ struct TreeUnionFind:
 
     @inline(.always)
     def __init__(out self, size: Int):
-        self._data = alloc(Layout[Int](count=size * self.width)).unsafe_leak()
+        self._data = alloc(Layout[Int](length=size * self.width)).unsafe_leak()
         unsafe_memset_zero(self._data, size * self.width)
         self.size = size
-        self.is_component = List[Bool](capacity=size)
-        self.is_component.resize(size, True)
+        self.is_component = List[Bool](length=size, fill=True)
         var _arange = arange(0, size)
         var tmpPtr = self._data
 
@@ -323,21 +308,21 @@ struct TreeUnionFind:
         var x_root = self.find(x)
         var y_root = self.find(y)
 
-        if self._data[unsafe_offset=x_root * self.width + 1] < self._data[unsafe_offset=y_root * self.width + 1]:
-            self._data[unsafe_offset=x_root * self.width] = y_root
-        elif self._data[unsafe_offset=x_root * self.width + 1] > self._data[unsafe_offset=y_root * self.width + 1]:
-            self._data[unsafe_offset=y_root * self.width] = x_root
+        if self._data.unsafe_offset(x_root * self.width + 1)[] < self._data.unsafe_offset(y_root * self.width + 1)[]:
+            self._data.unsafe_offset(x_root * self.width)[] = y_root
+        elif self._data.unsafe_offset(x_root * self.width + 1)[] > self._data.unsafe_offset(y_root * self.width + 1)[]:
+            self._data.unsafe_offset(y_root * self.width)[] = x_root
         else:
-            self._data[unsafe_offset=y_root * self.width] = x_root
-            self._data[unsafe_offset=x_root * self.width + 1] += 1
+            self._data.unsafe_offset(y_root * self.width)[] = x_root
+            self._data.unsafe_offset(x_root * self.width + 1)[] += 1
 
         return
 
     def find(mut self, x: Int) -> Int:
-        if self._data[unsafe_offset=x * self.width] != x:
-            self._data[unsafe_offset=x * self.width] = self.find(self._data[unsafe_offset=x * self.width])
+        if self._data.unsafe_offset(x * self.width)[] != x:
+            self._data.unsafe_offset(x * self.width)[] = self.find(self._data.unsafe_offset(x * self.width)[])
             self.is_component[x] = False
-        return self._data[unsafe_offset=x * self.width]
+        return self._data.unsafe_offset(x * self.width)[]
 
     def components(self) -> List[Int]:
         var args = List[Int]()
@@ -358,8 +343,7 @@ def labelling_at_cut(
     var root = 2 * linkage.height
     var num_points = root // 2 + 1
 
-    var result = List[Int](capacity=num_points)
-    result.resize(num_points, 0)
+    var result = List[Int](length=num_points, fill=0)
 
     var union_find = TreeUnionFind(root + 1)
 
@@ -371,8 +355,7 @@ def labelling_at_cut(
             union_find.union_(Int(row[0, 1]), cluster)
         cluster += 1
 
-    var cluster_size = List[Int](capacity=cluster)
-    cluster_size.resize(cluster, 0)
+    var cluster_size = List[Int](length=cluster, fill=0)
 
     for n in range(num_points):
         cluster = union_find.find(n)
@@ -407,11 +390,10 @@ def do_labelling(
     var child_array = tree['child'].copy()
     var parent_array = tree['parent'].copy()
 
-    var root_cluster = reduction.min(Span[Int, origin_of(parent_array)](unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
-    var result = List[Int](capacity=root_cluster)
-    result.resize(root_cluster, 0)
+    var root_cluster = reduction.min(Span(unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
+    var result = List[Int](length=root_cluster, fill=0)
 
-    var union_find = TreeUnionFind(reduction.max(Span[Int, origin_of(parent_array)](unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array))) + 1)
+    var union_find = TreeUnionFind(reduction.max(Span(unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array))) + 1)
 
     for n in range(len(parent_array)):
         var child = child_array[n]
@@ -462,9 +444,8 @@ def get_probabilities(tree: Dict[String, List[Int]], lambda_array: List[Float32]
     var child_array = tree['child'].copy()
     var parent_array = tree['parent'].copy()
 
-    var result = List[Float32](capacity=len(labels))
-    result.resize(len(labels), 0)
-    var root_cluster = reduction.min(Span[Int, origin_of(parent_array)](unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
+    var result = List[Float32](length=len(labels), fill=0)
+    var root_cluster = reduction.min(Span(unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
 
     for n in range(len(parent_array)):
         var point = child_array[n]
@@ -492,9 +473,8 @@ def outlier_scores(tree: Dict[String, List[Int]], lambda_array: List[Float32]) r
     var parent_array = tree['parent'].copy()
 
     var deaths = max_lambdas(tree, lambda_array)
-    var root_cluster = reduction.min(Span[Int, origin_of(parent_array)](unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
-    var result = List[Float32](capacity=root_cluster)
-    result.resize(root_cluster, 0)
+    var root_cluster = reduction.min(Span(unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
+    var result = List[Float32](length=root_cluster, fill=0)
 
     for n in range(len(parent_array) - 1, -1, -1):
         var cluster = child_array[n]
@@ -525,17 +505,13 @@ def outlier_scores(tree: Dict[String, List[Int]], lambda_array: List[Float32]) r
 def get_stability_scores(mut labels: List[Int], clusters: Set[Int],
                                       stability: Dict[Int, Float32], max_lambda: Float32) raises -> List[Float32]:
 
-    var result = List[Float32](capacity=len(clusters))
-    result.resize(len(clusters), 0)
+    var result = List[Float32](length=len(clusters), fill=0)
 
     def cmp_int(a: Int, b: Int) -> Bool:
         return a < b
     var sorted_clusters = List[Int](clusters)
     sort(
-            Span[
-                Int,
-                origin_of(sorted_clusters),
-            ](unsafe_ptr=sorted_clusters.unsafe_ptr(), length=len(sorted_clusters)), cmp_int)
+            Span(unsafe_ptr=sorted_clusters.unsafe_ptr(), length=len(sorted_clusters)), cmp_int)
     for n, c in enumerate(sorted_clusters):
         var cluster_size = 0
 
@@ -570,7 +546,7 @@ def get_cluster_tree_leaves(cluster_tree: Dict[String, List[Int]]) raises -> Lis
     var parent_array = cluster_tree['parent'].copy()
     if len(parent_array) == 0:
         return []
-    var root = reduction.min(Span[Int, origin_of(parent_array)](unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
+    var root = reduction.min(Span(unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
     return recurse_leaf_dfs(cluster_tree, root)
 
 
@@ -578,7 +554,7 @@ def traverse_upwards(cluster_tree: Dict[String, List[Int]], lambda_array: List[F
     var parent_array = cluster_tree['parent'].copy()
     var children_array = cluster_tree['child'].copy()
 
-    var root = reduction.min(Span[Int, origin_of(parent_array)](unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
+    var root = reduction.min(Span(unsafe_ptr=parent_array.unsafe_ptr(), length=len(parent_array)))
     var parent = parent_array[children_array.index(leaf)]
     if parent == root:
         if allow_single_cluster:
@@ -628,10 +604,8 @@ def simplify_hierarchy(mut condensed_tree: Dict[String, List[Int]], mut lambda_a
     var n_nodes = cluster_tree['child'][len(cluster_tree['child']) - 1] + 1
 
     # track state and changes
-    var leaf_indicator = List[Bool](capacity=n_nodes - n_points)
-    leaf_indicator.resize(n_nodes - n_points, True)
-    var indices = List[Int](capacity=len(cluster_tree['parent']))
-    indices.resize(len(cluster_tree['parent']), 0)
+    var leaf_indicator = List[Bool](length=n_nodes - n_points, fill=True)
+    var indices = List[Int](length=len(cluster_tree['parent']), fill=0)
 
     def v1[simd_width: Int](idx: Int) {mut indices, cluster_tree, n_points}:
         try:
@@ -642,10 +616,8 @@ def simplify_hierarchy(mut condensed_tree: Dict[String, List[Int]], mut lambda_a
     for idx in indices:
         leaf_indicator[idx] = False
 
-    var max_births = List[Float32](capacity=n_nodes - n_points)
-    max_births.resize(n_nodes - n_points, -math.inf[DType.float32]())
-    indices = List[Int](capacity=len(condensed_tree['parent']))
-    indices.resize(len(condensed_tree['parent']), 0)
+    var max_births = List[Float32](length=n_nodes - n_points, fill=-math.inf[DType.float32]())
+    indices = List[Int](length=len(condensed_tree['parent']), fill=0)
 
     def v2[simd_width: Int](idx: Int) {mut indices, condensed_tree, n_points}:
         try:
@@ -664,21 +636,19 @@ def simplify_hierarchy(mut condensed_tree: Dict[String, List[Int]], mut lambda_a
         var parent = cluster_tree['parent'][idx]
         var children = List[Int](cluster_tree['child'][idx - 1 : idx + 1])
         var death = cluster_lambda_array[idx]
-        var node_indices = List[Int](capacity=len(children))
-        node_indices.resize(len(children), 0)
+        var node_indices = List[Int](length=len(children), fill=0)
 
         def v[simd_width: Int](i: Int) {mut node_indices, children, n_points}:
             node_indices.unsafe_ptr().unsafe_store[width=simd_width](i, children.unsafe_ptr().unsafe_load[width=simd_width](i) - n_points)
         vectorize[simd_width](len(node_indices), v)
 
-        var births = List[Float32](capacity=len(node_indices))
-        births.resize(len(node_indices), 0)
+        var births = List[Float32](length=len(node_indices), fill=0)
         for i, node in enumerate(node_indices):
             births[i] = max_births[node]
 
         # propagate max density so only leaves can fail the persistence threshold
-        max_births[parent - n_points] = max(max_births[parent - n_points], reduction.max(Span[Float32, origin_of(births)](unsafe_ptr=births.unsafe_ptr(), length=len(births))))
-        if (reduction.min(Span[Float32, origin_of(births)](unsafe_ptr=births.unsafe_ptr(), length=len(births))) - death) >= persistence_threshold:
+        max_births[parent - n_points] = max(max_births[parent - n_points], reduction.max(Span(unsafe_ptr=births.unsafe_ptr(), length=len(births))))
+        if (reduction.min(Span(unsafe_ptr=births.unsafe_ptr(), length=len(births))) - death) >= persistence_threshold:
             continue
 
         # sibling is the most persistent child
@@ -691,23 +661,20 @@ def simplify_hierarchy(mut condensed_tree: Dict[String, List[Int]], mut lambda_a
             parent_map[i] = parent
 
     # propagate and relabel for consecutive numbering
-    var n_skipped = List[Int](capacity=len(parent_map))
-    n_skipped.resize(len(parent_map), 0)
+    var n_skipped = List[Int](length=len(parent_map), fill=0)
     for idx, parent in enumerate(parent_map):
         parent_map[idx] = parent_map[parent - n_points]
     for idx, parent in enumerate(parent_map):
         n_skipped[idx] = 1 if parent != idx + n_points else 0
 
-    var cumulative_skipped = List[Int](capacity=len(n_skipped))
-    cumulative_skipped.resize(len(n_skipped), 0)
+    var cumulative_skipped = List[Int](length=len(n_skipped), fill=0)
     reduction.cumsum(Span(unsafe_ptr=cumulative_skipped.unsafe_ptr(), length=len(n_skipped)), Span(unsafe_ptr=n_skipped.unsafe_ptr(), length=len(n_skipped)))
     for idx, parent in enumerate(parent_map):
         var offset = cumulative_skipped[parent - n_points - 1] if (parent - n_points) > 0 else 0
         parent_map[idx] = parent - offset
 
     # apply changes
-    var keep_mask = List[Bool](capacity=len(condensed_tree['parent']))
-    keep_mask.resize(len(condensed_tree['parent']), True)
+    var keep_mask = List[Bool](length=len(condensed_tree['parent']), fill=True)
     for i in range(len(keep_mask)):
         var parent = condensed_tree['parent'][i]
         var child = condensed_tree['child'][i]
@@ -756,10 +723,7 @@ def get_clusters(tree: Dict[String, List[Int]], mut lambda_array: List[Float32],
         else:
             return a > b
     sort(
-            Span[
-                Int,
-                origin_of(node_list),
-            ](unsafe_ptr=node_list.unsafe_ptr(), length=len(node_list)), cmp_int[False])
+            Span(unsafe_ptr=node_list.unsafe_ptr(), length=len(node_list)), cmp_int[False])
     if not allow_single_cluster:
         var tmp = List[Int](node_list[:len(node_list)-1])
         node_list = tmp^
@@ -784,7 +748,7 @@ def get_clusters(tree: Dict[String, List[Int]], mut lambda_array: List[Float32],
                 max_child_val = tree['child'][i]
     var is_cluster = {cluster: True for cluster in node_list}
     var num_points = max_child_val + 1
-    var max_lambda = reduction.max(Span[Float32, origin_of(lambda_array)](unsafe_ptr=lambda_array.unsafe_ptr(), length=len(lambda_array)))
+    var max_lambda = reduction.max(Span(unsafe_ptr=lambda_array.unsafe_ptr(), length=len(lambda_array)))
     var deaths = max_lambdas(tree, lambda_array)
 
     if max_cluster_size <= 0:
@@ -812,7 +776,7 @@ def get_clusters(tree: Dict[String, List[Int]], mut lambda_array: List[Float32],
                 if parent == node:
                     child_selection.append(cluster_tree['child'][i])
             var subtree = [stability[child] for child in child_selection]
-            var subtree_stability = reduction.sum(Span[Float32, origin_of(subtree)](unsafe_ptr=subtree.unsafe_ptr(), length=len(subtree)))
+            var subtree_stability = reduction.sum(Span(unsafe_ptr=subtree.unsafe_ptr(), length=len(subtree)))
             _ = subtree
             if subtree_stability > stability[node] or cluster_sizes[node] > max_cluster_size or node_eps[node] > cluster_selection_epsilon_max:
                 is_cluster[node] = False
@@ -825,7 +789,7 @@ def get_clusters(tree: Dict[String, List[Int]], mut lambda_array: List[Float32],
         if cluster_selection_epsilon != 0.0 and len(cluster_tree['parent']) > 0:
             var eom_clusters = [c for c in is_cluster.copy() if is_cluster[c]]
             # first check if eom_clusters only has root node, which skips epsilon check.
-            if (len(eom_clusters) == 1 and eom_clusters[0] == reduction.min(Span[Int, origin_of(cluster_tree['parent'])](unsafe_ptr=cluster_tree['parent'].unsafe_ptr(), length=len(cluster_tree['parent'])))):
+            if (len(eom_clusters) == 1 and eom_clusters[0] == reduction.min(Span(unsafe_ptr=cluster_tree['parent'].unsafe_ptr(), length=len(cluster_tree['parent'])))):
                 var selected_clusters = List[Int]()
                 if allow_single_cluster:
                     selected_clusters = eom_clusters^
@@ -847,7 +811,7 @@ def get_clusters(tree: Dict[String, List[Int]], mut lambda_array: List[Float32],
         if len(leaves) == 0:
             for c in is_cluster:
                 is_cluster[c] = False
-            is_cluster[reduction.min(Span[Int, origin_of(tree['parent'])](unsafe_ptr=tree['parent'].unsafe_ptr(), length=len(tree['parent'])))] = True
+            is_cluster[reduction.min(Span(unsafe_ptr=tree['parent'].unsafe_ptr(), length=len(tree['parent'])))] = True
 
         var selected_clusters: Set[Int]
         if cluster_selection_epsilon != 0.0:
@@ -867,10 +831,7 @@ def get_clusters(tree: Dict[String, List[Int]], mut lambda_array: List[Float32],
     var clusters = Set([c for c in is_cluster.copy() if is_cluster[c]])
     var sorted_clusters = List[Int](clusters.copy())
     sort(
-            Span[
-                Int,
-                origin_of(sorted_clusters),
-            ](unsafe_ptr=sorted_clusters.unsafe_ptr(), length=len(sorted_clusters)), cmp_int[True])
+            Span(unsafe_ptr=sorted_clusters.unsafe_ptr(), length=len(sorted_clusters)), cmp_int[True])
     var cluster_map = {c: n for n, c in enumerate(sorted_clusters)}
     var reverse_cluster_map = {e.value: e.key for e in cluster_map.items()}
 

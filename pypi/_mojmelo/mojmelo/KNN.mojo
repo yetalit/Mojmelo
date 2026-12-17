@@ -30,6 +30,19 @@ struct KNN[EUC: Bool = False](CV, Copyable):
 
     def fit(mut self, X: Matrix, y: Matrix) raises:
         """Fit the k-nearest neighbors classifier from the training dataset."""
+        if self.metric != 'euc' and self.metric != 'man':
+            raise Error("DBSCAN.fit: unknown metric '" + self.metric + "'; expected 'euc' or 'man'!")
+        if Self.EUC and self.metric != 'euc':
+            raise Error('KNN.fit: EUC parameter is set to True but the metric is not Euclidean!')
+        if self.k < 1:
+            raise Error('KNN.fit: k must be at least 1, got ', self.k, '!')
+        if X.height == 0 or X.width == 0:
+            raise Error('KNN.fit: X must not be empty!')
+        if y.height != X.height or y.width != 1:
+            raise Error('KNN.fit: y must have shape (', X.height, ', 1) to match X!')
+        if self.k > X.height:
+            raise Error('KNN.fit: k (', self.k, ') cannot exceed the number of training samples (', X.height, ')!')
+
         self.kdtree = KDTree[EUC=Self.EUC](X, self.metric)
         self.y_train = y
 
@@ -40,31 +53,39 @@ struct KNN[EUC: Bool = False](CV, Copyable):
             Class indices for each data sample.
         """
         var y_pred = Matrix(X.height, 1)
-        @__parameter
-        def p(i: Int):
+
+        var errors = List[String](length=X.height, fill='')
+        var failed = List[Bool](length=X.height, fill=False)
+
+        def p(i: Int) {imm}:
             try:
-                y_pred.data[unsafe_offset=i] = self._predict(X[i])
+                y_pred.data.unsafe_offset(i)[] = self._predict(X[i])
             except e:
                 print('Error:', e)
-        parallelize[p](X.height)
+        parallelize(p, X.height)
+
+        # Propagate the first worker failure.
+        for i in range(X.height):
+            if failed[i]:
+                raise Error("KNN.predict: prediction failed for sample " + String(i) + ": " + errors[i])
         return y_pred^
 
     @inline(.always)
     def _predict(self, x: Matrix) raises -> Float32:
         var kd_results = KDTreeResultVector()
         self.kdtree.n_nearest(Span(unsafe_ptr=x.data, length=x.size), self.k, kd_results)
-        # Extract the labels of the k nearest neighbor and return the most common class label
+        # Majority vote. Ties go to the smallest label.
         var k_neighbor_votes = Dict[Int, Int]()
-        var most_common = Int(self.y_train.data[unsafe_offset=kd_results[0].idx])
+        var best_label = Int(self.y_train.data.unsafe_offset(kd_results[0].idx)[])
+        var best_count = 0
         for i in range(self.k):
-            var label = Int(self.y_train.data[unsafe_offset=kd_results[i].idx])
-            if label in k_neighbor_votes:
-                k_neighbor_votes[label] += 1
-            else:
-                k_neighbor_votes[label] = 1
-            if k_neighbor_votes[label] > k_neighbor_votes[most_common]:
-                most_common = label
-        return Float32(most_common)
+            var label = Int(self.y_train.data.unsafe_offset(kd_results[i].idx)[])
+            var count = k_neighbor_votes.get(label, 0) + 1
+            k_neighbor_votes[label] = count
+            if count > best_count or (count == best_count and label < best_label):
+                best_count = count
+                best_label = label
+        return Float32(best_label)
 
     def save(self, path: String) raises:
         """Save model data necessary for prediction to the specified path."""
@@ -89,9 +110,9 @@ struct KNN[EUC: Bool = False](CV, Copyable):
         with open(_path, "r") as f:
             var id = f.read_bytes(1)[0]
             if id < 1 or id > UInt8(MODEL_IDS.length-1):
-                raise Error('Input file with invalid metadata!')
+                raise Error('KNN.load: Input file with invalid metadata!')
             elif id != Self.MODEL_ID:
-                raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
+                raise Error('KNN.load: Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             var k = Int(f.read_bytes(4).unsafe_ptr().unsafe_bitcast[UInt32]()[])
             var metric = materialize[Self.metric_ids]()[f.read_bytes(1)[0]]
             if Self.EUC and metric != 'euc':

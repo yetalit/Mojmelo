@@ -2,7 +2,7 @@ from mojmelo.DecisionTree import DecisionTree, Node
 from mojmelo.linalg.Matrix import Matrix
 from mojmelo.utils.utils import CV, MODEL_IDS
 from mojmelo.utils.algorithm import parallelize
-from std.memory import Layout
+from std.memory import alloc, Layout
 from std import math, random
 
 @inline(.always)
@@ -11,13 +11,13 @@ def bootstrap_sample(X: Matrix, y: Matrix) raises -> Tuple[Matrix, Matrix]:
     var unique_idxs = List[Int]()
     var freqs = Matrix.zeros(X.height, 1)
     for idx in idxs:
-        freqs.data[unsafe_offset=idx] += 1
-        if freqs.data[unsafe_offset=idx] == 1:
+        freqs.data.unsafe_offset(idx)[] += 1
+        if freqs.data.unsafe_offset(idx)[] == 1:
             unique_idxs.append(idx)
     var y_with_weights = Matrix(len(unique_idxs), 2, order='f')
     for i in range(len(unique_idxs)):
-        y_with_weights[i, 0] = y.data[unsafe_offset=unique_idxs[i]]
-        y_with_weights[i, 1] = freqs.data[unsafe_offset=unique_idxs[i]]
+        y_with_weights[i, 0] = y.data.unsafe_offset(unique_idxs[i])[]
+        y_with_weights[i, 1] = freqs.data.unsafe_offset(unique_idxs[i])[]
     return X[unique_idxs], y_with_weights^
 
 def _predict(y: Matrix, criterion: String) raises -> Float32:
@@ -67,7 +67,7 @@ struct RandomForest(CV, Copyable):
 
     def fit(mut self, X: Matrix, y: Matrix) raises:
         """Build a forest of trees from the training set."""
-        self.trees = alloc(Layout[DecisionTree](count=self.n_trees)).unsafe_leak()
+        self.trees = alloc(Layout[DecisionTree](length=self.n_trees)).unsafe_leak()
         var _y = y if y.width == 1 else y.reshape(y.size, 1)
         var n_feats = self.n_feats
         if self.n_feats < 1:
@@ -75,8 +75,8 @@ struct RandomForest(CV, Copyable):
                 n_feats = X.width
             else:
                 n_feats = math.sqrt(X.width)
-        @__parameter
-        def p(i: Int):
+
+        def p(i: Int) {imm}:
             var tree = DecisionTree(
                 min_samples_split = self.min_samples_split,
                 max_depth = self.max_depth,
@@ -90,8 +90,8 @@ struct RandomForest(CV, Copyable):
             except e:
                 print('Error:', e)
             self.trees.unsafe_offset(i).unsafe_write(tree)
-            self.trees[unsafe_offset=i]._moveinit_(tree)
-        parallelize[p](self.n_trees)
+            self.trees.unsafe_offset(i)[]._moveinit_(tree)
+        parallelize(p, self.n_trees)
 
     def predict(self, X: Matrix) raises -> Matrix:
         """Predict class or regression value for X.
@@ -100,22 +100,22 @@ struct RandomForest(CV, Copyable):
             The predicted values.
         """
         var tree_preds = Matrix(X.height, self.n_trees)
-        @__parameter
-        def predict_per_tree(i: Int):
+
+        def predict_per_tree(i: Int) {mut tree_preds, self, X}:
             try:
-                tree_preds['', i] = self.trees[unsafe_offset=i].predict(X)
+                tree_preds['', i] = self.trees.unsafe_offset(i)[].predict(X)
             except e:
                 print('Error:', e)
-        parallelize[predict_per_tree](self.n_trees)
+        parallelize(predict_per_tree, self.n_trees)
 
         var y_predicted = Matrix(X.height, 1)
-        @__parameter
-        def predict_per_sample(i: Int):
+
+        def predict_per_sample(i: Int) {imm}:
             try:
-                y_predicted.data[unsafe_offset=i] = _predict(tree_preds[i], self.criterion)
+                y_predicted.data.unsafe_offset(i)[] = _predict(tree_preds[i], self.criterion)
             except e:
                 print('Error:', e)
-        parallelize[predict_per_sample](tree_preds.height)
+        parallelize(predict_per_sample, tree_preds.height)
         return y_predicted^
 
     def save(self, path: String) raises:
@@ -128,7 +128,7 @@ struct RandomForest(CV, Copyable):
             for t_i in range(self.n_trees):
                 var node_list = List[Node]()
                 var children_index_list = List[Tuple[Int, Int]]()
-                var stack = List([self.trees[unsafe_offset=t_i].root.value()[].copy()])
+                var stack = List([self.trees.unsafe_offset(t_i)[].root.value()[].copy()])
                 while len(stack) > 0:
                     var node = stack.pop()
                     var children_index = (-1, -1)
@@ -161,7 +161,7 @@ struct RandomForest(CV, Copyable):
                 raise Error('Based on the metadata, ', _path, ' belongs to ', materialize[MODEL_IDS]()[id], ' algorithm!')
             model.criterion = materialize[Self.criterion_ids]()[f.read_bytes(1)[0]]
             model.n_trees = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
-            model.trees = alloc(Layout[DecisionTree](count=model.n_trees)).unsafe_leak()
+            model.trees = alloc(Layout[DecisionTree](length=model.n_trees)).unsafe_leak()
             for t_i in range(model.n_trees):
                 var tree = DecisionTree()
                 var node_size = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
@@ -173,7 +173,7 @@ struct RandomForest(CV, Copyable):
                     var left = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
                     var right = Int(f.read_bytes(8).unsafe_ptr().unsafe_bitcast[UInt64]()[])
                     var value = f.read_bytes(4).unsafe_ptr().unsafe_bitcast[Float32]()[]
-                    var node = alloc(Layout[Node](count=1)).unsafe_leak()
+                    var node = alloc(Layout[Node](length=1)).unsafe_leak()
                     node.unsafe_write(Node(feature=feature, threshold=threshold, value=value))
                     node_list.append(node)
                     children_index_list.append((left, right))
@@ -184,7 +184,7 @@ struct RandomForest(CV, Copyable):
                     if children_index_list[i][1] != -1:
                         node_list[i][].right = node_list[children_index_list[i][1]]
                 model.trees.unsafe_offset(t_i).unsafe_write(tree)
-                model.trees[unsafe_offset=t_i]._moveinit_(tree)
+                model.trees.unsafe_offset(t_i)[]._moveinit_(tree)
         return model^
 
     def __init__(out self, params: Dict[String, String]) raises:

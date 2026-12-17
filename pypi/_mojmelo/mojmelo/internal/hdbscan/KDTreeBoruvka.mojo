@@ -5,14 +5,14 @@ from std import math
 from std.algorithm import vectorize
 from mojmelo.utils.algorithm import parallelize
 from std.sys import size_of
-from std.memory import unsafe_memset_zero, Layout
+from std.memory import unsafe_memset_zero, alloc, Layout
 
 @inline(.always)
 def key(idx: Int,
         data: Pointer[Float32, MutUntrackedOrigin],
         dim: Int,
         split_dim: Int) -> Float32:
-    return data[unsafe_offset=idx * dim + split_dim]
+    return data.unsafe_offset(idx * dim + split_dim)[]
 
 @inline(.always)
 def nth_element(
@@ -24,7 +24,7 @@ def nth_element(
     dim: Int,
     split_dim: Int):
     for i in range((Int(last) - Int(first))//size_of[DType.int]()):
-        proj[unsafe_offset=i] = key(first[unsafe_offset=i], data, dim, split_dim)
+        proj.unsafe_offset(i)[] = key(first.unsafe_offset(i)[], data, dim, split_dim)
 
     while (Int(last) - Int(first))//size_of[DType.int]() > 1:
         var _len = (Int(last) - Int(first))//size_of[DType.int]()
@@ -35,26 +35,26 @@ def nth_element(
         var c = _len - 1
 
         var pivot_i: Int
-        if proj[unsafe_offset=a] < proj[unsafe_offset=b]:
-            pivot_i = b if proj[unsafe_offset=b] < proj[unsafe_offset=c] else (c if proj[unsafe_offset=a] < proj[unsafe_offset=c] else a)
+        if proj.unsafe_offset(a)[] < proj.unsafe_offset(b)[]:
+            pivot_i = b if proj.unsafe_offset(b)[] < proj.unsafe_offset(c)[] else (c if proj.unsafe_offset(a)[] < proj.unsafe_offset(c)[] else a)
         else:
-            pivot_i = a if proj[unsafe_offset=a] < proj[unsafe_offset=c] else (c if proj[unsafe_offset=b] < proj[unsafe_offset=c] else b)
-        swap(first[unsafe_offset=pivot_i], first[unsafe_offset=_len - 1])
-        swap(proj[unsafe_offset=pivot_i],  proj[unsafe_offset=_len - 1])
+            pivot_i = a if proj.unsafe_offset(a)[] < proj.unsafe_offset(c)[] else (c if proj.unsafe_offset(b)[] < proj.unsafe_offset(c)[] else b)
+        swap(first.unsafe_offset(pivot_i)[], first.unsafe_offset(_len - 1)[])
+        swap(proj.unsafe_offset(pivot_i)[],  proj.unsafe_offset(_len - 1)[])
 
-        var pivot_val = proj[unsafe_offset=_len - 1]
-        var pivot_idx = first[unsafe_offset=_len - 1]
+        var pivot_val = proj.unsafe_offset(_len - 1)[]
+        var pivot_idx = first.unsafe_offset(_len - 1)[]
 
         var store = 0
         for i in range(_len - 1):
-            if proj[unsafe_offset=i] < pivot_val or
-               (proj[unsafe_offset=i] == pivot_val and first[unsafe_offset=i] < pivot_idx):
-                swap(first[unsafe_offset=i], first[unsafe_offset=store])
-                swap(proj[unsafe_offset=i],  proj[unsafe_offset=store])
+            if proj.unsafe_offset(i)[] < pivot_val or
+               (proj.unsafe_offset(i)[] == pivot_val and first.unsafe_offset(i)[] < pivot_idx):
+                swap(first.unsafe_offset(i)[], first.unsafe_offset(store)[])
+                swap(proj.unsafe_offset(i)[],  proj.unsafe_offset(store)[])
                 store += 1
 
-        swap(first[unsafe_offset=store], first[unsafe_offset=_len - 1])
-        swap(proj[unsafe_offset=store],  proj[unsafe_offset=_len - 1])
+        swap(first.unsafe_offset(store)[], first.unsafe_offset(_len - 1)[])
+        swap(proj.unsafe_offset(store)[],  proj.unsafe_offset(_len - 1)[])
 
         if first.unsafe_offset(store) == nth:
             return
@@ -130,21 +130,20 @@ struct KDTreeBoruvka:
 
         # One allocation for all node centers; upper bound on node count is 2n+1.
         var max_nodes = 2 * self.n + 1
-        self._center_arena = alloc(Layout[Float32](count=max_nodes * self.dim)).unsafe_leak()
+        self._center_arena = alloc(Layout[Float32](length=max_nodes * self.dim)).unsafe_leak()
         unsafe_memset_zero(self._center_arena, max_nodes * self.dim)
 
-        self.core_dist = alloc(Layout[Float32](count=self.n)).unsafe_leak()
+        self.core_dist = alloc(Layout[Float32](length=self.n)).unsafe_leak()
         self.build_idx = fill_indices_list(self.n)
-        self.proj_buf = List[Float32](capacity=self.n)
-        self.proj_buf.resize(self.n, 0.0)
+        self.proj_buf = List[Float32](length=self.n, fill=0.0)
 
         # fast_hdbscan uses k=min_samples+1 for unweighted branch and
         # expected_neighbors=min_samples/mean_sample_weight -> k=int(2*expected_neighbors) for sample-weighted branch
         self.k = min_samples + 1
-        self.knn_idx  = alloc(Layout[Int](count=self.n * self.k)).unsafe_leak()
-        self.knn_dist = alloc(Layout[Float32](count=self.n * self.k)).unsafe_leak()
-        @__parameter
-        def compute_core_dist(p: Int):
+        self.knn_idx  = alloc(Layout[Int](length=self.n * self.k)).unsafe_leak()
+        self.knn_dist = alloc(Layout[Float32](length=self.n * self.k)).unsafe_leak()
+
+        def compute_core_dist(p: Int) {imm}:
             try:
                 var kd_results = KDTreeResultVector()
                 self.kdtree.n_nearest(
@@ -152,20 +151,22 @@ struct KDTreeBoruvka:
                     self.k,
                     kd_results
                 )
-                self.core_dist[unsafe_offset=p] = kd_results[min_samples].dis
+                self.core_dist.unsafe_offset(p)[] = kd_results[min_samples].dis
                 for j in range(self.k):
-                    self.knn_idx[unsafe_offset=p * self.k + j]  = kd_results[j].idx
-                    self.knn_dist[unsafe_offset=p * self.k + j] = kd_results[j].dis
+                    self.knn_idx.unsafe_offset(p * self.k + j)[]  = kd_results[j].idx
+                    self.knn_dist.unsafe_offset(p * self.k + j)[] = kd_results[j].dis
             except e:
                 print('Error:', e)
 
-        parallelize[compute_core_dist](self.n)
+        parallelize(compute_core_dist, self.n)
 
         self.build_node(0, 0, self.n)
 
     @inline(.always)
     def __deinit__(deinit self):
         self.core_dist.unsafe_free()
+        self.knn_idx.unsafe_free()
+        self.knn_dist.unsafe_free()
         self._center_arena.unsafe_free()
 
     @inline(.always)
@@ -183,15 +184,13 @@ struct KDTreeBoruvka:
 
     # Fused single O(n) pass: finds min/max across ALL dims simultaneously.
     def choose_split_dim(self, start: Int, end: Int) -> Int:
-        var mn = List[Float32](capacity=self.dim)
-        var mx = List[Float32](capacity=self.dim)
-        mn.resize(self.dim,  math.inf[DType.float32]())
-        mx.resize(self.dim, -math.inf[DType.float32]())
+        var mn = List[Float32](length=self.dim, fill=math.inf[DType.float32]())
+        var mx = List[Float32](length=self.dim, fill=-math.inf[DType.float32]())
 
         for i in range(start, end):
             var p = self.data.unsafe_offset(self.build_idx[i] * self.dim)
             for d in range(self.dim):
-                var v = p[unsafe_offset=d]
+                var v = p.unsafe_offset(d)[]
                 if v < mn[d]: mn[d] = v
                 if v > mx[d]: mx[d] = v
 
@@ -224,7 +223,7 @@ struct KDTreeBoruvka:
             vectorize[Matrix.simd_width](self.dim, v1)
 
         for d in range(self.dim):
-            cptr[unsafe_offset=d] /= count
+            cptr.unsafe_offset(d)[] /= count
 
         var maxd: Float32 = 0.0
         for i in range(start, end):

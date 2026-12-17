@@ -361,7 +361,7 @@ def max[dtype: DType](src: Span[Scalar[dtype], _]) raises -> Scalar[dtype]:
     Raises:
         If the operation fails.
     """
-    return reduce(src, Scalar[dtype].MIN, _simd_max_elementwise)
+    return reduce(src, Scalar[dtype].min, _simd_max_elementwise)
 
 
 # ===-----------------------------------------------------------------------===#
@@ -396,7 +396,7 @@ def min[dtype: DType](src: Span[Scalar[dtype], _]) raises -> Scalar[dtype]:
     Raises:
         If the operation fails.
     """
-    return reduce(src, Scalar[dtype].MAX, _simd_min_elementwise)
+    return reduce(src, Scalar[dtype].max, _simd_min_elementwise)
 
 
 # ===-----------------------------------------------------------------------===#
