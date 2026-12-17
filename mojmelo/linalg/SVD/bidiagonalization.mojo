@@ -196,7 +196,7 @@ def apply_compact_wy_block(mut C: Mat, V: Mat, taus: Vec, use_transpose: Bool = 
 # below (the panel bookkeeping needs plain Mat*Vec / Mat^T*Vec, not the full
 # Mat*Mat GEMM machinery).
 # ------------------------------------------------------------------------------
-comptime GEMV_ROW_CHUNK = 1024
+comptime GEMV_ROW_CHUNK = 32
 
 @inline(.always)
 def matvec(A: Mat, x: Vec) -> Vec:

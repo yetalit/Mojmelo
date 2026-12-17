@@ -203,58 +203,58 @@ More examples are available in [`tests`](https://github.com/yetalit/Mojmelo/blob
 
 | Model          | Fit Time (s)    | ARI vs sklearn | ARI vs truth |
 |----------------|-----------------|----------------|--------------|
-| sklearn KMeans | 0.2820 ± 0.0016 |       -        | 0.9389       |
-| mojmelo KMeans | 0.1125 ± 0.0068 | 1.0000         | 0.9389       |
+| sklearn KMeans | 0.1142 ± 0.0054 |       -        | 0.9389       |
+| mojmelo KMeans | 0.1096 ± 0.0074 | 0.8821         | 0.9389       |
 
 [`HDBSCAN`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/hdbs_bench.mojo) (algorithm='boruvka_kdtree')
 
 | Model            | Fit Time (s)    | ARI vs sklearn | ARI vs fast_hdbscan | ARI vs truth |
 |------------------|-----------------|----------------|---------------------|--------------|
-| skl-contrib HDBS | 1.1391 ± 0.0078 |       -        |          -          | 0.9972       |
-| fast hdbscan     | 0.2729 ± 0.0087 |       -        |          -          | 0.9975       |
-| mojmelo HDBS     | 0.2980 ± 0.0107 | 0.9954         | 0.9975              | 0.9961       |
+| skl-contrib HDBS | 1.1714 ± 0.0041 |       -        |          -          | 0.9990       |
+| fast hdbscan     | 0.2689 ± 0.0018 |       -        |          -          | 0.9913       |
+| mojmelo HDBS     | 0.2683 ± 0.0022 | 0.9922         | 0.9913              | 0.9912       |
 
 [`DBSCAN`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/dbs_bench.mojo) (algorithm='kd_tree')
 
 | Model       | Fit Time (s)    | ARI vs sklearn | ARI vs truth |
 |-------------|-----------------|----------------|--------------|
-| sklearn DBS | 1.0625 ± 0.0020 |       -        | 0.8605       |
-| mojmelo DBS | 0.4817 ± 0.0035 | 1.0000         | 0.8605       |
+| sklearn DBS | 0.4164 ± 0.0068 |       -        | 0.8600       |
+| mojmelo DBS | 0.3923 ± 0.0076 | 1.0000         | 0.8600       |
 
 [`KNN`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/knn_bench.mojo) (algorithm='kd_tree')
 
 | Model       | Fit Time (s)    | Predict Time (s) | Accuracy |
 |-------------|-----------------|------------------|----------|
-| sklearn KNN | 0.0359 ± 0.0006 | 1.7392 ± 0.0111  | 0.9135   |
-| mojmelo KNN | 0.0150 ± 0.0007 | 0.3708 ± 0.0098  | 0.9135   |
+| sklearn KNN | 0.0233 ± 0.0006 | 0.3491 ± 0.0091  | 0.9509   |
+| mojmelo KNN | 0.0072 ± 0.0002 | 0.2579 ± 0.0059  | 0.9509   |
 
 [`SVM`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/svm_bench.mojo)
 
 | Model       | Fit Time (s)    | Predict Time (s) | Accuracy |
 |-------------|-----------------|------------------|----------|
-| sklearn SVM | 1.2857 ± 0.0020 | 0.3720 ± 0.0008  | 0.9750   |
-| mojmelo SVM | 0.8618 ± 0.0091 | 0.0600 ± 0.0002  | 0.9750   |
+| sklearn SVM | 1.8872 ± 0.0087 | 0.5241 ± 0.0004  | 0.9520   |
+| mojmelo SVM | 1.1735 ± 0.0177 | 0.0869 ± 0.0004  | 0.9520   |
 
 [`DecisionTreeClassifier`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/dtc_bench.mojo)
 
 | Model       | Fit Time (s)    | Predict Time (s) | Accuracy |
 |-------------|-----------------|------------------|----------|
-| sklearn DTC | 0.8498 ± 0.0033 | 0.0004 ± 0.0000  | 0.9667   |
-| mojmelo DTC | 0.0810 ± 0.0057 | 0.0001 ± 0.0000  | 0.9668   |
+| sklearn DTC | 0.7962 ± 0.0022 | 0.0006 ± 0.0001  | 0.9127   |
+| mojmelo DTC | 0.0707 ± 0.0032 | 0.0001 ± 0.0000  | 0.9132   |
 
 [`DecisionTreeRegressor`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/dtr_bench.mojo)
 
 | Model       | Fit Time (s)    | Predict Time (s) | MSE       |
 |-------------|-----------------|------------------|-----------|
-| sklearn DTR | 0.6466 ± 0.0006 | 0.0005 ± 0.0000  | 8247.9358 |
-| mojmelo DTR | 0.0795 ± 0.0049 | 0.0003 ± 0.0000  | 8192.1982 |
+| sklearn DTR | 0.5725 ± 0.0003 | 0.0007 ± 0.0000  | 7485.3490 |
+| mojmelo DTR | 0.0662 ± 0.0042 | 0.0001 ± 0.0000  | 7481.7056 |
 
 [`RandomForestClassifier`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/rfc_bench.mojo)
 
 | Model       | Fit Time (s)    | Predict Time (s) | Accuracy |
 |-------------|-----------------|------------------|----------|
-| sklearn RFC | 0.4401 ± 0.0078 | 0.0139 ± 0.0002  | 0.9163   |
-| mojmelo RFC | 0.4064 ± 0.0036 | 0.0044 ± 0.0001  | 0.9144   |
+| sklearn RFC | 0.4282 ± 0.0081 | 0.0141 ± 0.0002  | 0.9294   |
+| mojmelo RFC | 0.3811 ± 0.0039 | 0.0016 ± 0.0003  | 0.9204   |
 
 [`RandomForestRegressor`](https://github.com/yetalit/Mojmelo/blob/main/benchmarks/rfr_bench.mojo)
 
@@ -267,8 +267,8 @@ More examples are available in [`tests`](https://github.com/yetalit/Mojmelo/blob
 
 | Model       | Fit Time (s)    | Transform Time (s) | Explained Var |
 |-------------|-----------------|--------------------|---------------|
-| sklearn PCA | 1.1472 ± 0.0173 | 0.0352 ± 0.0003    | 0.5370        |
-| mojmelo PCA | 1.3108 ± 0.0186 | 0.0614 ± 0.0004    | 0.5370        |
+| sklearn PCA | 1.0741 ± 0.0193 | 0.0380 ± 0.0030    | 0.5375        |
+| mojmelo PCA | 1.3186 ± 0.0103 | 0.0605 ± 0.0005    | 0.5375        |
 
 ## Contributing
 
