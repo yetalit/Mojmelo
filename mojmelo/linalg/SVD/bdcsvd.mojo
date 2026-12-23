@@ -28,20 +28,11 @@ from mojmelo.linalg.utils import mul, elemwise_scalar
 # ------------------------------------------------------------------------------
 # ComputationInfo — mirrors Eigen::ComputationInfo.
 # ------------------------------------------------------------------------------
-@fieldwise_init
-struct ComputationInfo(TrivialRegisterPassable):
-    var value: Int
-
-    def __eq__(self, other: ComputationInfo) -> Bool:
-        return self.value == other.value
-
-    def __ne__(self, other: ComputationInfo) -> Bool:
-        return self.value != other.value
-
-comptime INFO_SUCCESS = ComputationInfo(0)
-comptime INFO_NUMERICAL_ISSUE = ComputationInfo(1)
-comptime INFO_NO_CONVERGENCE = ComputationInfo(2)
-comptime INFO_INVALID_INPUT = ComputationInfo(3)
+enum ComputationInfo:
+    case SUCCESS
+    case NUMERICAL_ISSUE
+    case NO_CONVERGENCE
+    case INVALID_INPUT
 
 def prepare_work(A: Mat, do_transpose: Bool) -> Mat:
     """Returns a fresh Mat in both branches (transpose or plain copy) —
@@ -202,7 +193,7 @@ struct BDCSVD:
         self.m_matrixV = Mat(0, 0)
         self.m_singularValues = Vec(0)
         self.m_nonzeroSingularValues = 0
-        self.m_info = INFO_SUCCESS
+        self.m_info = ComputationInfo.SUCCESS
         self.m_diagSize = 0
         self.m_numIters = 0
         self.smallSvd = JacobiSVD(True)
@@ -290,7 +281,7 @@ struct BDCSVD:
         self.m_isTranspose = False
 
         if n == 0:
-            self.m_info = INFO_SUCCESS
+            self.m_info = ComputationInfo.SUCCESS
             self.m_nonzeroSingularValues = 0
             return self.m_info
 
@@ -310,7 +301,7 @@ struct BDCSVD:
                 B[i + 1, i] = superdiag[i] / scale
             self.smallSvd.compute(B)
             self.m_info = self.smallSvd.info()
-            if self.m_info == INFO_SUCCESS or self.m_info == INFO_NO_CONVERGENCE:
+            if self.m_info == ComputationInfo.SUCCESS or self.m_info == ComputationInfo.NO_CONVERGENCE:
                 var sv = self.smallSvd.singularValues()
                 self.m_singularValues = Vec(n)
                 for i in range(n):
@@ -338,7 +329,7 @@ struct BDCSVD:
         self.m_impl.divide(0, n - 1, 0, 0, 0)
         self.m_info = self.m_impl.info()
         self.m_numIters = self.m_impl.numIters()
-        if self.m_info != INFO_SUCCESS and self.m_info != INFO_NO_CONVERGENCE:
+        if self.m_info != ComputationInfo.SUCCESS and self.m_info != ComputationInfo.NO_CONVERGENCE:
             return self.m_info
 
         self.extractSingularValues(scale)
@@ -371,7 +362,7 @@ struct BDCSVD:
         if cols < self.m_impl.algoSwap():
             self.smallSvd.compute(A, thinU=self.m_computeThinU, thinV=self.m_computeThinV)
             self.m_info = self.smallSvd.info()
-            if self.m_info == INFO_SUCCESS or self.m_info == INFO_NO_CONVERGENCE:
+            if self.m_info == ComputationInfo.SUCCESS or self.m_info == ComputationInfo.NO_CONVERGENCE:
                 self.m_singularValues = self.smallSvd.singularValues()
                 self.m_nonzeroSingularValues = self.m_diagSize
                 if computeU:
@@ -414,7 +405,7 @@ struct BDCSVD:
         self.m_impl.divide(0, self.m_diagSize - 1, 0, 0, 0)
         self.m_info = self.m_impl.info()
         self.m_numIters = self.m_impl.numIters()
-        if self.m_info != INFO_SUCCESS and self.m_info != INFO_NO_CONVERGENCE:
+        if self.m_info != ComputationInfo.SUCCESS and self.m_info != ComputationInfo.NO_CONVERGENCE:
             return self.m_info
 
         self.extractSingularValues(scale)

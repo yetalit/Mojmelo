@@ -22,13 +22,7 @@ from .linalg_core import (
 )
 from .jacobi_svd import JacobiSVD
 from .jacobi import JacobiRotation, apply_jacobi_on_right
-from .bdcsvd import (
-    ComputationInfo,
-    INFO_SUCCESS,
-    INFO_NUMERICAL_ISSUE,
-    INFO_NO_CONVERGENCE,
-    INFO_INVALID_INPUT,
-)
+from .bdcsvd import ComputationInfo
 
 struct BDCSVDImpl:
     var m_naiveU: Mat
@@ -57,7 +51,7 @@ struct BDCSVDImpl:
         self.m_compU = False
         self.m_compV = False
         self.m_numIters = 0
-        self.m_info = INFO_SUCCESS
+        self.m_info = ComputationInfo.SUCCESS
 
     @inline(.always)
     def algoSwap(self) -> Int:
@@ -91,7 +85,7 @@ struct BDCSVDImpl:
         self.m_compU = compU
         self.m_compV = compV
         self.m_numIters = 0
-        self.m_info = INFO_SUCCESS
+        self.m_info = ComputationInfo.SUCCESS
 
         self.m_computed = Mat.zeros(diagSize + 1, diagSize)
 
@@ -151,7 +145,7 @@ struct BDCSVDImpl:
         comptime if V:
             self.m_baseSvdUV.compute(self.m_computed.block(firstCol, firstCol, n + 1, n))
             self.m_info = self.m_baseSvdUV.info()
-            if self.m_info != INFO_SUCCESS and self.m_info != INFO_NO_CONVERGENCE:
+            if self.m_info != ComputationInfo.SUCCESS and self.m_info != ComputationInfo.NO_CONVERGENCE:
                 return
             if self.m_compU:
                 var dst = self.m_naiveU.block(firstCol, firstCol, n + 1, n + 1)
@@ -172,7 +166,7 @@ struct BDCSVDImpl:
         else:
             self.m_baseSvdU.compute(self.m_computed.block(firstCol, firstCol, n + 1, n))
             self.m_info = self.m_baseSvdU.info()
-            if self.m_info != INFO_SUCCESS and self.m_info != INFO_NO_CONVERGENCE:
+            if self.m_info != ComputationInfo.SUCCESS and self.m_info != ComputationInfo.NO_CONVERGENCE:
                 return
             if self.m_compU:
                 var dst = self.m_naiveU.block(firstCol, firstCol, n + 1, n + 1)
@@ -225,10 +219,10 @@ struct BDCSVDImpl:
         # left one, because dividing the left sub-problem reads a column
         # that the right sub-problem's divide() call writes.
         self.divide(k + 1 + firstCol, lastCol, k + 1 + firstRowW, k + 1 + firstColW, shift)
-        if self.m_info != INFO_SUCCESS and self.m_info != INFO_NO_CONVERGENCE:
+        if self.m_info != ComputationInfo.SUCCESS and self.m_info != ComputationInfo.NO_CONVERGENCE:
             return
         self.divide(firstCol, k - 1 + firstCol, firstRowW, firstColW + 1, shift + 1)
-        if self.m_info != INFO_SUCCESS and self.m_info != INFO_NO_CONVERGENCE:
+        if self.m_info != ComputationInfo.SUCCESS and self.m_info != ComputationInfo.NO_CONVERGENCE:
             return
 
         if self.m_compU:
@@ -584,7 +578,7 @@ struct BDCSVDImpl:
                             # No valid predecessor to the left of k: flag as
                             # a numerical issue and zero this term, matching
                             # the original's defensive fallback.
-                            self.m_info = INFO_NUMERICAL_ISSUE
+                            self.m_info = ComputationInfo.NUMERICAL_ISSUE
                             prod = RealScalar(0)
                             break
                         var j = i if i < k else perm[l - 1]

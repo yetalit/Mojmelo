@@ -35,11 +35,7 @@ from .bidiagonalization import (
     make_householder_in_place,
     apply_householder_left,
 )
-from .bdcsvd import (
-    ComputationInfo,
-    INFO_SUCCESS,
-    INFO_NO_CONVERGENCE,
-)
+from .bdcsvd import ComputationInfo
 
 # ------------------------------------------------------------------------------
 # Column-pivoted Householder QR of an m x n matrix A, m >= n: A*P = Q*R for a
@@ -287,7 +283,7 @@ def finish_jacobi_svd(
 
     S_out = S^
 
-    return INFO_SUCCESS if converged else INFO_NO_CONVERGENCE
+    return ComputationInfo.SUCCESS if converged else ComputationInfo.NO_CONVERGENCE
 
 # ------------------------------------------------------------------------------
 # Full pipeline, mirroring `JacobiSVD::compute_impl`:
@@ -318,7 +314,7 @@ def jacobi_svd(
         U_out = mat_identity(rows, Ucols)
         V_out = mat_identity(cols, Vcols)
         S_out = Vec(diag_size)
-        return INFO_SUCCESS
+        return ComputationInfo.SUCCESS
 
     var scaled = Mat(rows, cols)
     for j in range(cols):
@@ -393,7 +389,7 @@ struct JacobiSVD:
         self.u = Mat(0, 0)
         self.v = Mat(0, 0)
         self.sing_vals = Vec(0)
-        self.status = INFO_SUCCESS
+        self.status = ComputationInfo.SUCCESS
 
     def compute(mut self, m: Mat, thinU: Bool = False, thinV: Bool = False):
         # Computes both U and V internally regardless of

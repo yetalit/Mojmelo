@@ -1,5 +1,5 @@
 from mojmelo.linalg.Matrix import Matrix
-from mojmelo.linalg.SVD.bdcsvd import BDCSVD, INFO_SUCCESS, INFO_NO_CONVERGENCE
+from mojmelo.linalg.SVD.bdcsvd import BDCSVD, ComputationInfo
 from mojmelo.linalg.SVD.linalg_core import Mat
 from mojmelo.utils.utils import MODEL_IDS
 from std.algorithm import vectorize
@@ -75,7 +75,7 @@ struct PCA(Copyable):
         X_f64.owns = True
         var svd = BDCSVD()
         var svd_info = svd.compute(X_f64, computeU=False, computeV=True, thinV=True)
-        if svd_info != INFO_SUCCESS:
+        if svd_info != ComputationInfo.SUCCESS:
             raise Error("PCA.fit: SVD failed or did not converge!")
         var S = Matrix.__init__[consume=False](svd.singularValues().data, 1, k)
         self.components = Matrix.__init__[consume=False](svd.matrixV().data, self.n_components, n_cols)
